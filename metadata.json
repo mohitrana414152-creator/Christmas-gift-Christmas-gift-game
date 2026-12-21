@@ -1,0 +1,6 @@
+{
+  "name": "Santa's Christmas Adventure",
+  "description": "Run through a glowing snowy Christmas village, collect gifts, gold coins, and candy canes, dodge snowballs and icicles, unlock festive characters, and claim daily rewards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

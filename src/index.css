@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --color-midnight: #0c1830;
+  --color-pine: #164a35;
+  --color-holly: #c82333;
+  --color-brass: #e5a93c;
+  --color-snow: #f2f7fc;
+  --color-frost: #bcd0e6;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0c1830;
+    color: #f2f7fc;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+
+  button {
+    font-family: var(--font-sans);
+    cursor: pointer;
+  }
+
+  button:focus-visible {
+    outline: 2px solid #f7ca65;
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 0 rgba(8, 16, 36, 0.9), 0 4px 12px rgba(8, 16, 36, 0.65);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.game-panel {
+  background: linear-gradient(180deg, #1b2f52 0%, #101f3a 100%);
+  border: 2px solid rgba(229, 169, 60, 0.45);
+  box-shadow: 0 22px 60px rgba(3, 8, 20, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.festive-btn-primary {
+  background: linear-gradient(180deg, #d93644 0%, #a51c29 100%);
+  border: 2px solid #f7c966;
+  box-shadow: 0 6px 0 #69101a, 0 10px 26px rgba(10, 18, 38, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+
+.festive-btn-primary:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 7px 0 #69101a, 0 14px 30px rgba(10, 18, 38, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.festive-btn-primary:active {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 #69101a, 0 4px 12px rgba(10, 18, 38, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.festive-btn-secondary {
+  background: linear-gradient(180deg, #243b63 0%, #172745 100%);
+  border: 1.5px solid rgba(229, 169, 60, 0.48);
+  box-shadow: 0 4px 0 #0d172b, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), border-color 120ms ease, filter 120ms ease;
+}
+
+.festive-btn-secondary:hover {
+  border-color: rgba(247, 201, 102, 0.85);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.festive-btn-secondary:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #0d172b, inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+@keyframes stk-bounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.06); }
+}
+
+@keyframes stk-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-9deg); }
+  75% { transform: rotate(9deg); }
+}
+
+@keyframes stk-pulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.12); filter: brightness(1.16); }
+}
+
+@keyframes stk-float {
+  0%, 100% { transform: translateY(0px) rotate(-2deg); }
+  50% { transform: translateY(-7px) rotate(3deg); }
+}
+
+.stk-bounce { animation: stk-bounce 1.4s ease-in-out infinite; }
+.stk-wiggle { animation: stk-wiggle 1.8s ease-in-out infinite; }
+.stk-pulse { animation: stk-pulse 1.9s ease-in-out infinite; }
+.stk-float { animation: stk-float 2.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
