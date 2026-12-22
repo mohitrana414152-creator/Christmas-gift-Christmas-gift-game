@@ -63,6 +63,14 @@ export interface SentReceivedCard {
   upiId?: string | null;
   upiAmountInr?: number | null;
   upiQrDataUrl?: string | null;
+  purpose?: 'wishes' | 'poster' | 'invitation' | 'business';
+  businessName?: string | null;
+  businessPhone?: string | null;
+  businessOffer?: string | null;
+  eventDate?: string | null;
+  eventTime?: string | null;
+  eventVenue?: string | null;
+  isSharedLink?: boolean;
 }
 
 export interface GreetingPrivacySettings {

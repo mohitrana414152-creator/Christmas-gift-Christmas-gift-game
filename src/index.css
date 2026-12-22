@@ -126,3 +126,27 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Keep Google Translate full-page translation seamless without its default top bar */
+.goog-te-banner-frame.skiptranslate,
+iframe.goog-te-banner-frame,
+.goog-te-balloon-frame,
+#goog-gt-tt {
+  display: none !important;
+}
+
+body {
+  top: 0px !important;
+}
+
+#google_translate_element_host {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  left: -9999px;
+  top: -9999px;
+}
+

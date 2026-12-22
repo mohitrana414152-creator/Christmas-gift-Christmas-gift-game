@@ -6,6 +6,7 @@ import { GameHud } from './components/GameHud';
 import { GreetingsCenterModal } from './components/GreetingsCenterModal';
 import { HolidayHubModal } from './components/HolidayHubModal';
 import { HomeDashboard } from './components/HomeDashboard';
+import { LanguageTranslateWidget } from './components/LanguageTranslateWidget';
 import { LuckySpinModal } from './components/LuckySpinModal';
 import { ProfileModal } from './components/ProfileModal';
 import { RewardsInventoryModal } from './components/RewardsInventoryModal';
@@ -21,6 +22,8 @@ import { WardrobeModal } from './components/WardrobeModal';
 import { CHRISTMAS_SONGS, FestiveAudio } from './game/audio';
 import { MAX_HEARTS } from './game/data';
 import { GameEngine } from './game/engine';
+import { SentReceivedCard } from './game/greetingsData';
+import { decodeSharedCardFromParam, payloadToSentReceivedCard } from './game/posterShare';
 import {
   applyReferralCode,
   canClaimBonusGift,
@@ -130,11 +133,15 @@ export default function App() {
     | 'custom_level'
     | 'lucky_spin'
     | 'greetings_center'
-  >('none');
+  >(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1' ? 'none' : 'greetings_center';
+  });
   const [lastClaimBanner, setLastClaimBanner] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [currentSongIndex, setCurrentSongIndex] = useState(0);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [sharedCardFromUrl, setSharedCardFromUrl] = useState<SentReceivedCard | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -199,6 +206,14 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       engine.startRun(1);
+    }
+    const cardParam = params.get('card');
+    if (cardParam) {
+      const decoded = decodeSharedCardFromParam(cardParam);
+      if (decoded) {
+        setSharedCardFromUrl(payloadToSentReceivedCard(decoded));
+        setActiveModal('greetings_center');
+      }
     }
 
     return () => {
@@ -835,13 +850,28 @@ export default function App() {
         <GreetingsCenterModal
           progress={progress}
           onUpdateProgress={persistAndSync}
+          initialSharedCard={sharedCardFromUrl}
+          onClearSharedCard={() => {
+            setSharedCardFromUrl(null);
+            if (window.location.search.includes('card=')) {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('card');
+              window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+            }
+          }}
           onOpenFullStudio={() => {
             audioRef.current?.playClick();
             setActiveModal('studio');
           }}
+          onPlayGame={() => {
+            audioRef.current?.playClick();
+            setSharedCardFromUrl(null);
+            setActiveModal('none');
+          }}
           onNotify={showToast}
           onClose={() => {
             audioRef.current?.playClick();
+            setSharedCardFromUrl(null);
             setActiveModal('none');
           }}
         />
@@ -902,6 +932,9 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Always-available Any-Language Screen Translator (hidden during active gameplay) */}
+      {hud.phase !== 'playing' && <LanguageTranslateWidget onNotify={showToast} />}
 
       {/* Non-blocking festive toast banner */}
       {toastMsg && (

@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
+  Calendar,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Gift,
   Globe,
   Inbox,
   Lock,
+  Mail,
+  MapPin,
   Mic,
   MicOff,
   Music,
   Palette,
+  Phone,
   Play,
   QrCode,
   Send,
@@ -19,14 +24,15 @@ import {
   Shield,
   Sparkles,
   Square,
+  Store,
   Trash2,
   Upload,
   Video,
+  Wand2,
   X,
 } from 'lucide-react';
 import { CHRISTMAS_SONGS } from '../game/audio';
 import {
-  buildWhatsAppCardShareUrl,
   CARD_STICKERS,
   CARD_TEMPLATES,
   CardTemplateDef,
@@ -46,8 +52,17 @@ import {
   unlockPremiumCardTemplate,
   updateGreetingPrivacy,
 } from '../game/greetingsData';
+import {
+  buildMultiPlatformShareLinks,
+  CardPurpose,
+  generateAiPosterText,
+  loadUserOwnUpi,
+  renderPosterToPngDataUrl,
+  saveUserOwnUpi,
+  ShareableCardPayload,
+} from '../game/posterShare';
 import { buildUpiPaymentLink } from '../game/rules';
-import { DEMO_FRIENDS, OWNER_UPI_ID } from '../game/socialData';
+import { DEMO_FRIENDS } from '../game/socialData';
 import { PlayerProgress } from '../game/types';
 import { CoinIcon } from './GameIcons';
 
@@ -57,8 +72,11 @@ interface GreetingsCenterModalProps {
   progress: PlayerProgress;
   onUpdateProgress: (next: PlayerProgress) => void;
   onOpenFullStudio: () => void;
+  onPlayGame?: () => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
+  initialSharedCard?: SentReceivedCard | null;
+  onClearSharedCard?: () => void;
 }
 
 const EFFECT_PARTICLES: Record<SentReceivedCard['effect'], string[]> = {
@@ -101,13 +119,18 @@ export function GreetingsCenterModal({
   progress,
   onUpdateProgress,
   onOpenFullStudio,
+  onPlayGame,
   onNotify,
   onClose,
+  initialSharedCard = null,
+  onClearSharedCard,
 }: GreetingsCenterModalProps) {
   const [state, setState] = useState<GreetingsCenterState>(() => loadGreetingsState());
   const [tab, setTab] = useState<CenterTab>('create');
+  const [purpose, setPurpose] = useState<CardPurpose>('poster');
   const [category, setCategory] = useState<GreetingCategory>('all');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(CARD_TEMPLATES[0].id);
+  const [customTitle, setCustomTitle] = useState<string>(CARD_TEMPLATES[0].title[loadGreetingsState().language]);
   const [toName, setToName] = useState<string>(DEMO_FRIENDS[0]?.name ?? 'Friend');
   const [message, setMessage] = useState<string>(CARD_TEMPLATES[0].defaultMessage[loadGreetingsState().language]);
   const [stickerEmoji, setStickerEmoji] = useState<string>('🎄');
@@ -115,15 +138,28 @@ export function GreetingsCenterModal({
   const [selectedMusicId, setSelectedMusicId] = useState<string>(CHRISTMAS_SONGS[0]?.id ?? 'jingle_bells');
   const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null);
 
-  // UPI Gift Money attachment state
-  const [attachUpi, setAttachUpi] = useState<boolean>(true);
-  const [upiId, setUpiId] = useState<string>(progress.profile.upiId?.trim() || OWNER_UPI_ID);
+  // Business / Work / Invitation optional fields
+  const [businessName, setBusinessName] = useState<string>('');
+  const [businessOffer, setBusinessOffer] = useState<string>('');
+  const [businessPhone, setBusinessPhone] = useState<string>('');
+  const [eventDate, setEventDate] = useState<string>('');
+  const [eventTime, setEventTime] = useState<string>('');
+  const [eventVenue, setEventVenue] = useState<string>('');
+  const [aiIndex, setAiIndex] = useState<number>(0);
+
+  // User's OWN optional UPI ID & QR (never forces owner's UPI!)
+  const [attachUpi, setAttachUpi] = useState<boolean>(false);
+  const [upiId, setUpiId] = useState<string>(() => loadUserOwnUpi() || progress.profile.upiId?.trim() || '');
   const [upiAmount, setUpiAmount] = useState<string>('');
   const [customQrDataUrl, setCustomQrDataUrl] = useState<string | null>(progress.profile.upiQrDataUrl || null);
 
-  // Interactive Card Viewer modal (tap any card -> see "Send Gift Money" -> open UPI QR scanner!)
-  const [openedCard, setOpenedCard] = useState<SentReceivedCard | null>(null);
-  const [showScannerInViewer, setShowScannerInViewer] = useState<boolean>(false);
+  // Exporting & Share sheet state
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [showShareSheet, setShowShareSheet] = useState<boolean>(false);
+
+  // Interactive Card Viewer modal (tap any card or open ?card=... link -> full poster & optional UPI QR!)
+  const [openedCard, setOpenedCard] = useState<SentReceivedCard | null>(initialSharedCard);
+  const [showScannerInViewer, setShowScannerInViewer] = useState<boolean>(Boolean(initialSharedCard?.upiId));
 
   // Voice recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -167,13 +203,39 @@ export function GreetingsCenterModal({
   const handleLanguageChange = (nextLang: GreetingLang) => {
     const next = { ...state, language: nextLang };
     syncState(next);
+    setCustomTitle(activeTemplate.title[nextLang]);
     setMessage(activeTemplate.defaultMessage[nextLang]);
   };
 
   const handleSelectTemplate = (tpl: CardTemplateDef) => {
     setSelectedTemplateId(tpl.id);
+    setCustomTitle(tpl.title[lang]);
     setMessage(tpl.defaultMessage[lang]);
     setStickerEmoji(tpl.emoji);
+  };
+
+  const handleAiWrite = () => {
+    const result = generateAiPosterText({
+      purpose,
+      lang,
+      toName,
+      businessName,
+      businessOffer,
+      eventDate,
+      eventTime,
+      eventVenue,
+      variationIndex: aiIndex,
+    });
+    setCustomTitle(result.title);
+    setMessage(result.message);
+    setAiIndex((n) => n + 1);
+    onNotify('✨ AI wrote fresh text! You can edit it anytime.');
+  };
+
+  const handleUpiChange = (val: string) => {
+    setUpiId(val);
+    saveUserOwnUpi(val);
+    if (val.trim()) setAttachUpi(true);
   };
 
   const handleUnlockTemplate = (tpl: CardTemplateDef) => {
@@ -262,6 +324,50 @@ export function GreetingsCenterModal({
     setShowScannerInViewer(openScannerImmediately);
   };
 
+  const buildCurrentPayload = (): ShareableCardPayload => ({
+    purpose,
+    category: activeTemplate.category,
+    title: customTitle.trim() || activeTemplate.title[lang],
+    message: message.trim() || activeTemplate.defaultMessage[lang],
+    fromName: progress.profile.nickname || 'Friend',
+    toName: toName.trim() || 'All Friends',
+    emoji: activeTemplate.emoji,
+    stickerEmoji,
+    gradient: activeTemplate.gradient,
+    effect: activeTemplate.effect,
+    language: lang,
+    upiId: attachUpi && upiId.trim() ? upiId.trim() : null,
+    upiAmountInr: attachUpi && upiId.trim() ? parsedUpiAmount : null,
+    businessName: purpose === 'business' || purpose === 'invitation' ? businessName.trim() || null : null,
+    businessPhone: purpose === 'business' ? businessPhone.trim() || null : null,
+    businessOffer: purpose === 'business' ? businessOffer.trim() || null : null,
+    eventDate: purpose === 'invitation' ? eventDate.trim() || null : null,
+    eventTime: purpose === 'invitation' ? eventTime.trim() || null : null,
+    eventVenue: purpose === 'invitation' ? eventVenue.trim() || null : null,
+  });
+
+  const payloadFromCard = (c: SentReceivedCard): ShareableCardPayload => ({
+    purpose: c.purpose ?? 'wishes',
+    category: c.category,
+    title: c.title,
+    message: c.message,
+    fromName: c.fromName,
+    toName: c.toName,
+    emoji: c.emoji,
+    stickerEmoji: c.stickerEmoji,
+    gradient: c.gradient,
+    effect: c.effect,
+    language: c.language,
+    upiId: c.upiId ?? null,
+    upiAmountInr: c.upiAmountInr ?? null,
+    businessName: c.businessName ?? null,
+    businessPhone: c.businessPhone ?? null,
+    businessOffer: c.businessOffer ?? null,
+    eventDate: c.eventDate ?? null,
+    eventTime: c.eventTime ?? null,
+    eventVenue: c.eventVenue ?? null,
+  });
+
   const handleSendInGame = () => {
     if (!isUnlocked) {
       handleUnlockTemplate(activeTemplate);
@@ -273,10 +379,11 @@ export function GreetingsCenterModal({
     }
 
     const cleanUpi = attachUpi && upiId.trim() ? upiId.trim() : null;
+    if (cleanUpi) saveUserOwnUpi(cleanUpi);
     const updated = recordSentCard(state, {
       templateId: activeTemplate.id,
       category: activeTemplate.category,
-      title: activeTemplate.title[lang],
+      title: customTitle.trim() || activeTemplate.title[lang],
       message: message.trim() || activeTemplate.defaultMessage[lang],
       fromName: progress.profile.nickname || 'Santa Hero',
       toName: toName.trim() || 'Friend',
@@ -291,11 +398,18 @@ export function GreetingsCenterModal({
       giftEmoji: activeGift?.emoji ?? null,
       giftName: activeGift ? activeGift.name[lang] : null,
       giftCoinsValue: activeGift?.coinGiftValue ?? 0,
-      isVideoStyle: Boolean(activeTemplate.isVideoStyle),
+      isVideoStyle: Boolean(activeTemplate.isVideoStyle) || purpose === 'poster',
       language: lang,
       upiId: cleanUpi,
       upiAmountInr: cleanUpi ? parsedUpiAmount : null,
       upiQrDataUrl: cleanUpi ? customQrDataUrl : null,
+      purpose,
+      businessName: businessName.trim() || null,
+      businessPhone: businessPhone.trim() || null,
+      businessOffer: businessOffer.trim() || null,
+      eventDate: eventDate.trim() || null,
+      eventTime: eventTime.trim() || null,
+      eventVenue: eventVenue.trim() || null,
     });
     syncState(updated);
 
@@ -306,26 +420,89 @@ export function GreetingsCenterModal({
       });
     }
 
-    onNotify(`Card sent to ${toName || 'Friend'}${cleanUpi ? ' with Send Gift Money (UPI)!' : '!'}`);
+    onNotify(`Card saved & ready to share${cleanUpi ? ' with your UPI QR!' : '!'}`);
     setTab('sent');
   };
 
-  const handleShareWhatsApp = (cardData: {
-    title: string;
-    toName: string;
-    message: string;
-    giftName?: string | null;
-    emoji: string;
-    upiId?: string | null;
-    upiAmountInr?: number | null;
-  }) => {
-    const url = buildWhatsAppCardShareUrl(cardData);
+  const handleShareWhatsApp = (payload: ShareableCardPayload) => {
+    const { whatsappUrl } = buildMultiPlatformShareLinks(payload);
     const a = document.createElement('a');
-    a.href = url;
+    a.href = whatsappUrl;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.click();
-    onNotify('Opening WhatsApp share!');
+    onNotify('Opening WhatsApp with your live card link!');
+  };
+
+  const handleDownloadPoster = async (customOpts?: SentReceivedCard) => {
+    setIsExporting(true);
+    try {
+      const p = customOpts ? payloadFromCard(customOpts) : buildCurrentPayload();
+      const pngUrl = await renderPosterToPngDataUrl({
+        purpose: p.purpose,
+        title: p.title,
+        message: p.message,
+        fromName: p.fromName,
+        toName: p.toName,
+        emoji: p.emoji,
+        stickerEmoji: p.stickerEmoji,
+        gradient: p.gradient,
+        photoDataUrl: customOpts ? customOpts.photoDataUrl : photoDataUrl,
+        upiId: p.upiId,
+        upiAmountInr: p.upiAmountInr,
+        customQrDataUrl: customOpts ? customOpts.upiQrDataUrl : customQrDataUrl,
+        businessName: p.businessName,
+        businessPhone: p.businessPhone,
+        businessOffer: p.businessOffer,
+        eventDate: p.eventDate,
+        eventTime: p.eventTime,
+        eventVenue: p.eventVenue,
+      });
+      const a = document.createElement('a');
+      a.href = pngUrl;
+      a.download = `${p.purpose}-${Date.now()}.png`;
+      a.click();
+      onNotify('HD Poster PNG downloaded! Share on WhatsApp, Instagram or anywhere.');
+    } catch {
+      onNotify('Could not export poster image on this browser.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleNativeSharePoster = async () => {
+    const payload = buildCurrentPayload();
+    const { liveUrl, fullText } = buildMultiPlatformShareLinks(payload);
+    if (typeof navigator.share === 'function') {
+      try {
+        setIsExporting(true);
+        const pngUrl = await renderPosterToPngDataUrl({
+          ...payload,
+          photoDataUrl,
+          customQrDataUrl,
+        });
+        const res = await fetch(pngUrl);
+        const blob = await res.blob();
+        const file = new File([blob], `${payload.purpose}-poster.png`, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: payload.title,
+            text: fullText,
+            files: [file],
+          });
+          onNotify('Poster shared successfully!');
+          return;
+        }
+        await navigator.share({ title: payload.title, text: fullText, url: liveUrl });
+        onNotify('Live card link shared!');
+        return;
+      } catch {
+        // User cancelled or file share unsupported — fall through cleanly
+      } finally {
+        setIsExporting(false);
+      }
+    }
+    setShowShareSheet(true);
   };
 
   const handleCopyText = async (text: string, label: string) => {
@@ -419,6 +596,17 @@ export function GreetingsCenterModal({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onPlayGame && (
+              <button
+                type="button"
+                data-open-game-btn="true"
+                onClick={onPlayGame}
+                className="inline-flex items-center gap-1.5 rounded-2xl border-2 border-emerald-200/90 bg-gradient-to-r from-emerald-400 via-green-400 to-teal-400 px-4 py-2 text-sm font-black text-slate-950 shadow-[0_0_20px_rgba(52,211,153,0.55)] hover:brightness-110 active:scale-95 transition shrink-0"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>🎮 Play Game</span>
+              </button>
+            )}
             <div className="inline-flex items-center gap-1 rounded-xl bg-white/10 border border-white/15 px-2 py-1">
               <Globe className="h-3.5 w-3.5 text-cyan-300" />
               <select
@@ -444,6 +632,48 @@ export function GreetingsCenterModal({
             </button>
           </div>
         </div>
+
+        {/* EXTRA-LARGE, UNMISTAKABLE CHRISTMAS GAMEPLAY BANNER */}
+        {onPlayGame && (
+          <div className="border-b-2 border-amber-300/60 bg-gradient-to-r from-[#064e3b] via-[#047857] to-[#1e3a8a] px-3 py-3">
+            <button
+              type="button"
+              data-big-game-banner="true"
+              onClick={onPlayGame}
+              className="w-full flex items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-black/25 px-4 py-3.5 text-left shadow-[0_6px_24px_rgba(0,0,0,0.45)] hover:bg-black/15 active:scale-[0.99] transition"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-3xl shadow-lg">
+                  🎮
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-lg font-black text-amber-200 leading-tight">
+                    {lang === 'hi'
+                      ? 'यहाँ क्रिसमस गेम भी खेलें!'
+                      : lang === 'hinglish'
+                      ? 'Yahan Christmas Game Bhi Khelein!'
+                      : lang === 'es'
+                      ? '¡Juega el Juego de Navidad!'
+                      : 'Play Santa’s Christmas Game!'}
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold text-emerald-100 leading-snug mt-0.5 truncate">
+                    {lang === 'hi'
+                      ? '6 वर्ल्ड, बॉस बैटल, स्पिन और इनाम — मुफ़्त!'
+                      : lang === 'hinglish'
+                      ? '6 Worlds, Boss, Lucky Spin & Rewards!'
+                      : lang === 'es'
+                      ? '6 Mundos, Jefes, Ruleta y Premios!'
+                      : '6 Worlds, Bosses, Spin & Free Rewards!'}
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 px-4 sm:px-5 py-3 text-sm sm:text-base font-black text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.7)]">
+                <Play className="h-4 w-4 fill-current" />
+                <span>PLAY</span>
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="grid grid-cols-4 border-b border-white/10 bg-[#091327]">
@@ -483,20 +713,81 @@ export function GreetingsCenterModal({
         </div>
 
         {/* Body Content */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-3.5 pb-16 sm:p-5 sm:pb-16 space-y-4">
           {tab === 'create' && (
             <>
+              {/* Purpose Picker: Wishes | Poster | Invitation | Business */}
+              <div className="grid grid-cols-4 gap-1.5" data-purpose-picker="true">
+                {(
+                  [
+                    { id: 'poster', emoji: '🖼️', label: 'Poster' },
+                    { id: 'wishes', emoji: '🎉', label: 'Wishes' },
+                    { id: 'invitation', emoji: '💌', label: 'Invite' },
+                    { id: 'business', emoji: '🏪', label: 'Business' },
+                  ] as { id: CardPurpose; emoji: string; label: string }[]
+                ).map((item) => {
+                  const active = purpose === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-purpose-btn={item.id}
+                      onClick={() => setPurpose(item.id)}
+                      className={`flex flex-col items-center justify-center rounded-2xl border py-2 px-1 text-[11px] font-black transition ${
+                        active
+                          ? 'border-amber-300 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow'
+                          : 'border-white/15 bg-black/30 text-frost/85 hover:border-white/35'
+                      }`}
+                    >
+                      <span className="text-base leading-none mb-0.5">{item.emoji}</span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick 1-Tap Add Your Photo + Request/Send CTA */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-top-photo-upload-btn="true"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-cyan-300/70 bg-cyan-950/35 px-3 py-2.5 text-xs font-black text-cyan-100 hover:border-cyan-200 hover:bg-cyan-900/40 transition"
+                >
+                  <Upload className="h-4 w-4 text-cyan-300 shrink-0" />
+                  <span>{photoDataUrl ? 'Photo Added ✓ (Tap to Change)' : '📸 Add Your Photo to Poster'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachUpi(true);
+                    setPurpose('poster');
+                    setCustomTitle(lang === 'hi' ? 'प्यार भरा उपहार अनुरोध' : 'Warm Wishes & Gift Request');
+                    setMessage(
+                      lang === 'hi'
+                        ? 'मेरी ओर से आपको क्रिसमस की ढेर सारी शुभकामनाएँ! यदि आप आशीर्वाद या उपहार भेजना चाहें तो नीचे दिए UPI / QR से भेज सकते हैं।'
+                        : 'Sending you warm festive wishes! If you would like to send a blessing or gift, feel free to use the UPI / QR below.'
+                    );
+                    onNotify('Gift request message ready! Add your own UPI ID below.');
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-amber-300/60 bg-amber-500/20 px-3 py-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30 transition"
+                >
+                  <QrCode className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span>💸 Poster + Gift Request</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={onOpenFullStudio}
-                className="flex w-full items-center justify-between rounded-2xl border border-purple-400/40 bg-gradient-to-r from-purple-900/50 via-indigo-900/50 to-sky-900/50 px-4 py-2.5 text-left hover:border-amber-300 transition"
+                className="flex w-full items-center justify-between rounded-2xl border border-purple-400/40 bg-gradient-to-r from-purple-900/50 via-indigo-900/50 to-sky-900/50 px-4 py-2 text-left hover:border-amber-300 transition"
               >
                 <div className="flex items-center gap-2.5">
-                  <Palette className="h-5 w-5 text-amber-300 shrink-0" />
+                  <Palette className="h-4 w-4 text-amber-300 shrink-0" />
                   <div>
                     <div className="text-xs font-black text-white">{copy.fullStudioBtn}</div>
                     <div className="text-[10px] text-sky-200/80">
-                      Collage, Filters, Signatures, QR & Video Export
+                      Collage, Filters, Signatures & Video Export
                     </div>
                   </div>
                 </div>
@@ -569,7 +860,7 @@ export function GreetingsCenterModal({
                 })}
               </div>
 
-              {/* LIVE TAP-TO-OPEN CARD PREVIEW with "Send Gift Money" badge */}
+              {/* LIVE TAP-TO-OPEN POSTER / CARD PREVIEW */}
               <button
                 type="button"
                 data-preview-card-tap="true"
@@ -580,10 +871,10 @@ export function GreetingsCenterModal({
                       direction: 'sent',
                       templateId: activeTemplate.id,
                       category: activeTemplate.category,
-                      title: activeTemplate.title[lang],
+                      title: customTitle.trim() || activeTemplate.title[lang],
                       message,
-                      fromName: progress.profile.nickname || 'Santa Hero',
-                      toName: toName || 'Friend',
+                      fromName: progress.profile.nickname || 'Friend',
+                      toName: toName || 'All Friends',
                       emoji: activeTemplate.emoji,
                       gradient: activeTemplate.gradient,
                       effect: activeTemplate.effect,
@@ -596,12 +887,19 @@ export function GreetingsCenterModal({
                       giftName: activeGift ? activeGift.name[lang] : null,
                       giftCoinsValue: activeGift?.coinGiftValue ?? 0,
                       giftClaimed: false,
-                      isVideoStyle: Boolean(activeTemplate.isVideoStyle),
+                      isVideoStyle: Boolean(activeTemplate.isVideoStyle) || purpose === 'poster',
                       language: lang,
                       createdAt: 'Preview',
                       upiId: attachUpi && upiId.trim() ? upiId.trim() : null,
                       upiAmountInr: parsedUpiAmount,
                       upiQrDataUrl: customQrDataUrl,
+                      purpose,
+                      businessName: businessName.trim() || null,
+                      businessPhone: businessPhone.trim() || null,
+                      businessOffer: businessOffer.trim() || null,
+                      eventDate: eventDate.trim() || null,
+                      eventTime: eventTime.trim() || null,
+                      eventVenue: eventVenue.trim() || null,
                     },
                     true
                   )
@@ -611,25 +909,52 @@ export function GreetingsCenterModal({
                 {renderCardEffects(activeTemplate.effect)}
                 <div className="relative z-10 flex flex-col items-center gap-2">
                   <div className="text-[11px] font-black uppercase tracking-wider text-amber-200/90">
-                    {activeTemplate.isVideoStyle ? '🎬 Animated Video Card' : '✨ Animated Greeting Card'}
+                    {purpose === 'business'
+                      ? '🏪 Business Promo Poster'
+                      : purpose === 'invitation'
+                      ? '💌 Official Invitation'
+                      : purpose === 'poster'
+                      ? '🖼️ Christmas Poster'
+                      : '✨ Animated Greeting Card'}
                   </div>
                   {photoDataUrl ? (
                     <img
                       src={photoDataUrl}
                       alt="Card preview"
-                      className="h-24 w-24 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
+                      className="h-28 w-44 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
                     />
                   ) : (
                     <div className="text-5xl">{stickerEmoji}</div>
                   )}
                   <h3 className="font-display text-xl font-black text-white drop-shadow">
-                    {activeTemplate.title[lang]}
+                    {customTitle.trim() || activeTemplate.title[lang]}
                   </h3>
-                  <div className="text-xs font-bold text-amber-200">To: {toName || 'Friend'}</div>
+                  {businessName.trim() && (
+                    <div className="text-xs font-black text-amber-200">🏪 {businessName.trim()}</div>
+                  )}
+                  {businessOffer.trim() && (
+                    <span className="rounded-full bg-rose-600 px-3 py-0.5 text-[11px] font-black text-white shadow">
+                      🔥 {businessOffer.trim()}
+                    </span>
+                  )}
+                  {!businessName.trim() && (
+                    <div className="text-xs font-bold text-amber-200">To: {toName || 'Friend'}</div>
+                  )}
                   <p className="max-w-md text-xs sm:text-sm text-white/95 leading-relaxed">{message}</p>
 
+                  {(eventDate || eventTime || eventVenue) && (
+                    <div className="rounded-xl bg-black/40 border border-amber-300/40 px-3 py-1.5 text-[11px] font-bold text-amber-100">
+                      {(eventDate || eventTime) && <div>📅 {[eventDate, eventTime].filter(Boolean).join(' · ')}</div>}
+                      {eventVenue && <div>📍 {eventVenue}</div>}
+                    </div>
+                  )}
+
+                  {businessPhone.trim() && (
+                    <div className="text-[11px] font-bold text-emerald-300">📞 {businessPhone.trim()}</div>
+                  )}
+
                   {attachUpi && upiId.trim() && (
-                    <div className="mt-2 flex items-center gap-2.5 rounded-2xl bg-black/45 border border-amber-300/60 px-3 py-2">
+                    <div className="mt-1 flex items-center gap-2.5 rounded-2xl bg-black/45 border border-amber-300/60 px-3 py-2">
                       {previewQrUrl && (
                         <img
                           src={previewQrUrl}
@@ -650,17 +975,22 @@ export function GreetingsCenterModal({
                 </div>
               </button>
 
-              {/* ATTACH UPI ID & SCANNER SECTION */}
+              {/* ATTACH YOUR OWN UPI ID & SCANNER (OPTIONAL) */}
               <div className="rounded-2xl border-2 border-emerald-400/40 bg-emerald-950/30 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-emerald-200">
-                    <QrCode className="h-4 w-4 text-amber-300 shrink-0" />
-                    <span>{copy.attachUpiTitle}</span>
+                  <div>
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-emerald-200">
+                      <QrCode className="h-4 w-4 text-amber-300 shrink-0" />
+                      <span>Attach My Own UPI / QR (Optional)</span>
+                    </div>
+                    <div className="text-[10px] text-emerald-100/70">
+                      Add your own UPI ID or QR — totally optional!
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setAttachUpi((v) => !v)}
-                    className={`rounded-full px-3 py-1 text-[10px] font-black transition ${
+                    className={`rounded-full px-3 py-1 text-[10px] font-black transition shrink-0 ${
                       attachUpi ? 'bg-emerald-400 text-slate-950' : 'bg-white/15 text-white'
                     }`}
                   >
@@ -672,14 +1002,14 @@ export function GreetingsCenterModal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="sm:col-span-2">
                       <label className="text-[10px] font-bold text-emerald-100/80 block mb-0.5">
-                        {copy.upiIdLabel}
+                        Your Own UPI ID
                       </label>
                       <input
                         type="text"
                         data-card-upi-input="true"
                         value={upiId}
-                        onChange={(e) => setUpiId(e.target.value)}
-                        placeholder="7018288434@fam"
+                        onChange={(e) => handleUpiChange(e.target.value)}
+                        placeholder="yourname@okaxis / @ybl / @paytm"
                         className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs font-bold text-white outline-none focus:border-amber-400"
                       />
                     </div>
@@ -696,14 +1026,14 @@ export function GreetingsCenterModal({
                         className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs font-bold text-white outline-none focus:border-amber-400"
                       />
                     </div>
-                    <div className="sm:col-span-3 flex items-center gap-2">
+                    <div className="sm:col-span-3 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => qrInputRef.current?.click()}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-black/35 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:border-amber-300"
                       >
                         <Upload className="h-3.5 w-3.5" />
-                        <span>{customQrDataUrl ? 'Change QR Scanner' : copy.uploadQrBtn}</span>
+                        <span>{customQrDataUrl ? 'Change My QR' : copy.uploadQrBtn}</span>
                       </button>
                       {customQrDataUrl && (
                         <button
@@ -714,44 +1044,162 @@ export function GreetingsCenterModal({
                           Use Auto QR
                         </button>
                       )}
+                      {upiId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUpiId('');
+                            saveUserOwnUpi('');
+                          }}
+                          className="text-[11px] font-bold text-frost/60 hover:text-white"
+                        >
+                          Clear UPI
+                        </button>
+                      )}
                       <input ref={qrInputRef} type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Friend & Message */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-frost/85 block mb-1">{copy.toLabel}</label>
-                  <input
-                    type="text"
-                    value={toName}
-                    onChange={(e) => setToName(e.target.value)}
-                    placeholder="Friend name"
-                    className="w-full rounded-xl bg-black/35 border border-white/15 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
-                  />
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {DEMO_FRIENDS.slice(0, 4).map((fr) => (
-                      <button
-                        key={fr.id}
-                        type="button"
-                        onClick={() => setToName(fr.name)}
-                        className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-bold hover:bg-white/20"
-                      >
-                        {fr.emoji} {fr.name}
-                      </button>
-                    ))}
+              {/* Business / Invitation Details Panel */}
+              {purpose === 'business' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-2xl border border-amber-400/35 bg-amber-950/25 p-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-amber-200 flex items-center gap-1 mb-0.5">
+                      <Store className="h-3 w-3" /> Business / Shop Name
+                    </label>
+                    <input
+                      type="text"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="e.g. Sharma Sweets"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-amber-200 block mb-0.5">
+                      Offer / Discount (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={businessOffer}
+                      onChange={(e) => setBusinessOffer(e.target.value)}
+                      placeholder="e.g. 20% Festive Off"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-amber-200 flex items-center gap-1 mb-0.5">
+                      <Phone className="h-3 w-3" /> Phone / WhatsApp
+                    </label>
+                    <input
+                      type="tel"
+                      value={businessPhone}
+                      onChange={(e) => setBusinessPhone(e.target.value)}
+                      placeholder="+91 98XXXXXXXX"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-frost/85 block mb-1">{copy.messageLabel}</label>
-                  <textarea
-                    rows={3}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    className="w-full rounded-xl bg-black/35 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400 resize-none"
-                  />
+              )}
+
+              {purpose === 'invitation' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-2xl border border-pink-400/35 bg-pink-950/25 p-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-pink-200 flex items-center gap-1 mb-0.5">
+                      <Calendar className="h-3 w-3" /> Event Date
+                    </label>
+                    <input
+                      type="text"
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      placeholder="e.g. 25 Dec 2026"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-pink-200 block mb-0.5">Time</label>
+                    <input
+                      type="text"
+                      value={eventTime}
+                      onChange={(e) => setEventTime(e.target.value)}
+                      placeholder="e.g. 7:00 PM"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-pink-200 flex items-center gap-1 mb-0.5">
+                      <MapPin className="h-3 w-3" /> Venue / Address
+                    </label>
+                    <input
+                      type="text"
+                      value={eventVenue}
+                      onChange={(e) => setEventVenue(e.target.value)}
+                      placeholder="e.g. Rose Garden Hall"
+                      className="w-full rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Title + AI Write + Friend & Message */}
+              <div className="space-y-2.5">
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <label className="text-xs font-bold text-frost/85 block mb-1">Poster / Card Headline</label>
+                    <input
+                      type="text"
+                      value={customTitle}
+                      onChange={(e) => setCustomTitle(e.target.value)}
+                      placeholder="Write your own headline..."
+                      className="w-full rounded-xl bg-black/35 border border-white/15 px-3 py-2 text-xs font-bold text-white outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-ai-write-btn="true"
+                    onClick={handleAiWrite}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500 px-3.5 py-2 text-xs font-black text-white shadow hover:brightness-110 active:scale-95 transition"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    <span>✨ AI Write</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-frost/85 block mb-1">{copy.toLabel}</label>
+                    <input
+                      type="text"
+                      value={toName}
+                      onChange={(e) => setToName(e.target.value)}
+                      placeholder="Friend / Family / Customers"
+                      className="w-full rounded-xl bg-black/35 border border-white/15 px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {DEMO_FRIENDS.slice(0, 4).map((fr) => (
+                        <button
+                          key={fr.id}
+                          type="button"
+                          onClick={() => setToName(fr.name)}
+                          className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-bold hover:bg-white/20"
+                        >
+                          {fr.emoji} {fr.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-frost/85 block mb-1">{copy.messageLabel}</label>
+                    <textarea
+                      rows={3}
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      placeholder="Write your own wish, invite or promo..."
+                      className="w-full rounded-xl bg-black/35 border border-white/15 px-3 py-2 text-xs text-white outline-none focus:border-amber-400 resize-none"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -851,51 +1299,118 @@ export function GreetingsCenterModal({
                 ))}
               </div>
 
-              {/* PROMINENT SEND ACTION BUTTONS */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              {/* PROMINENT SEND, EXPORT & MULTI-PLATFORM SHARE BUTTONS */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
                   data-send-card-btn="true"
                   onClick={handleSendInGame}
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-500 to-yellow-600 py-3.5 px-3 text-xs sm:text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-500 to-yellow-600 py-3 px-3 text-xs sm:text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
                 >
                   {isUnlocked ? <Send className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                   <span>{isUnlocked ? copy.sendCardBtn : `${copy.unlockBtn} (${activeTemplate.costCoins}🪙)`}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    handleShareWhatsApp({
-                      title: activeTemplate.title[lang],
-                      toName,
-                      message,
-                      giftName: activeGift?.name[lang],
-                      emoji: activeTemplate.emoji,
-                      upiId: attachUpi ? upiId.trim() : null,
-                      upiAmountInr: attachUpi ? parsedUpiAmount : null,
-                    })
-                  }
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-3.5 px-3 text-xs sm:text-sm font-black text-white shadow-md active:scale-95 transition"
+                  data-download-poster-btn="true"
+                  disabled={isExporting}
+                  onClick={() => handleDownloadPoster()}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-sky-600 hover:bg-sky-500 py-3 px-3 text-xs sm:text-sm font-black text-white shadow-md active:scale-95 transition disabled:opacity-60"
                 >
-                  <Share2 className="h-4 w-4" />
-                  <span>{copy.whatsappBtn}</span>
+                  <Download className="h-4 w-4" />
+                  <span>{isExporting ? 'Creating…' : 'Download Poster PNG'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    handleCopyText(
-                      `${activeTemplate.emoji} ${activeTemplate.title[lang]}\nTo: ${toName}\n\n${message}${
-                        attachUpi && upiId.trim() ? `\n\n💸 Send Gift Money (UPI): ${upiId.trim()}` : ''
-                      }`,
-                      'Card message & UPI'
-                    )
-                  }
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 py-3.5 px-3 text-xs sm:text-sm font-bold text-white active:scale-95 transition"
+                  data-whatsapp-share-btn="true"
+                  onClick={() => handleShareWhatsApp(buildCurrentPayload())}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-3 px-3 text-xs sm:text-sm font-black text-white shadow-md active:scale-95 transition"
                 >
-                  <Copy className="h-4 w-4" />
-                  <span>{copy.shareBtn}</span>
+                  <Share2 className="h-4 w-4" />
+                  <span>WhatsApp Live Link</span>
+                </button>
+                <button
+                  type="button"
+                  data-share-anywhere-btn="true"
+                  onClick={() => {
+                    if (typeof navigator.share === 'function') {
+                      void handleNativeSharePoster();
+                    } else {
+                      setShowShareSheet(true);
+                    }
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 py-3 px-3 text-xs sm:text-sm font-bold text-white active:scale-95 transition"
+                >
+                  <Globe className="h-4 w-4 text-cyan-300" />
+                  <span>Share Anywhere</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowShareSheet((v) => !v)}
+                className="w-full text-center text-[11px] font-bold text-cyan-300 hover:underline pt-0.5"
+              >
+                {showShareSheet ? 'Hide share options' : 'Telegram, Facebook, Email & Copy Live Link →'}
+              </button>
+
+              {showShareSheet && (() => {
+                const links = buildMultiPlatformShareLinks(buildCurrentPayload());
+                return (
+                  <div className="rounded-2xl border border-cyan-400/40 bg-slate-950/75 p-3 space-y-2" data-share-sheet="true">
+                    <div className="text-[11px] font-black text-cyan-200">
+                      Share live interactive card link (opens directly on christmas-earn-0.onrender.com):
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <a
+                        href={links.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl bg-emerald-600 py-2 text-center text-[11px] font-black text-white"
+                      >
+                        WhatsApp
+                      </a>
+                      <a
+                        href={links.telegramUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl bg-sky-500 py-2 text-center text-[11px] font-black text-white"
+                      >
+                        Telegram
+                      </a>
+                      <a
+                        href={links.facebookUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl bg-blue-700 py-2 text-center text-[11px] font-black text-white"
+                      >
+                        Facebook
+                      </a>
+                      <a
+                        href={links.emailUrl}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-[11px] font-black text-white"
+                      >
+                        <Mail className="h-3 w-3" /> Email
+                      </a>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(links.liveUrl, 'Live card link')}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-white/15 py-2 text-[11px] font-bold text-white"
+                      >
+                        <Copy className="h-3 w-3" /> Copy Live Link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(links.fullText, 'Full card message')}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-white/15 py-2 text-[11px] font-bold text-white"
+                      >
+                        <Copy className="h-3 w-3" /> Copy Text
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 
@@ -1020,7 +1535,7 @@ export function GreetingsCenterModal({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleShareWhatsApp(card);
+                          handleShareWhatsApp(payloadFromCard(card));
                         }}
                         className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-bold text-white"
                       >
@@ -1117,6 +1632,7 @@ export function GreetingsCenterModal({
               onClick={() => {
                 setOpenedCard(null);
                 setShowScannerInViewer(false);
+                onClearSharedCard?.();
               }}
               aria-label="Close card viewer"
               className="absolute top-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 hover:bg-black/70 transition"
@@ -1125,22 +1641,59 @@ export function GreetingsCenterModal({
             </button>
 
             <div className="relative z-10 flex flex-col items-center gap-2.5 pt-2">
+              {openedCard.purpose && (
+                <div className="rounded-full bg-amber-400/25 border border-amber-300/60 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                  {openedCard.purpose === 'business'
+                    ? '🏪 Business Poster'
+                    : openedCard.purpose === 'invitation'
+                    ? '💌 Invitation'
+                    : openedCard.purpose === 'poster'
+                    ? '🖼️ Christmas Poster'
+                    : '✨ Greeting Card'}
+                </div>
+              )}
               {openedCard.photoDataUrl ? (
-                <img src={openedCard.photoDataUrl} alt="" className="h-28 w-28 rounded-2xl object-cover border-2 border-amber-300 shadow-xl" />
+                <img src={openedCard.photoDataUrl} alt="" className="h-32 w-48 rounded-2xl object-cover border-2 border-amber-300 shadow-xl" />
               ) : (
                 <div className="text-6xl">{openedCard.stickerEmoji || openedCard.emoji}</div>
               )}
               <h3 className="font-display text-2xl font-black drop-shadow">{openedCard.title}</h3>
+              {openedCard.businessName && (
+                <div className="text-xs font-black text-amber-200">🏪 {openedCard.businessName}</div>
+              )}
+              {openedCard.businessOffer && (
+                <span className="rounded-full bg-rose-600 px-3 py-0.5 text-xs font-black text-white">
+                  🔥 {openedCard.businessOffer}
+                </span>
+              )}
               <div className="text-xs font-bold text-amber-200">
                 From: {openedCard.fromName} → To: {openedCard.toName}
               </div>
               <p className="text-sm text-white/95 leading-relaxed px-2">{openedCard.message}</p>
 
+              {(openedCard.eventDate || openedCard.eventTime || openedCard.eventVenue) && (
+                <div className="w-full rounded-xl bg-black/40 border border-amber-300/40 px-3 py-2 text-xs font-bold text-amber-100">
+                  {(openedCard.eventDate || openedCard.eventTime) && (
+                    <div>📅 {[openedCard.eventDate, openedCard.eventTime].filter(Boolean).join(' · ')}</div>
+                  )}
+                  {openedCard.eventVenue && <div>📍 {openedCard.eventVenue}</div>}
+                </div>
+              )}
+
+              {openedCard.businessPhone && (
+                <a
+                  href={`tel:${openedCard.businessPhone.replace(/\s+/g, '')}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/25 border border-emerald-300/60 px-3 py-1.5 text-xs font-black text-emerald-200"
+                >
+                  <Phone className="h-3.5 w-3.5" /> Call / Contact: {openedCard.businessPhone}
+                </a>
+              )}
+
               {openedCard.voiceDataUrl && !state.privacy.autoMuteVoice && (
                 <audio controls src={openedCard.voiceDataUrl} className="w-full max-w-xs h-8 mt-1" />
               )}
 
-              {/* SEND GIFT MONEY + SCANNABLE UPI QR CODE */}
+              {/* SEND GIFT MONEY / PAY VIA UPI + SCANNABLE QR CODE */}
               {openedCard.upiId && (
                 <div className="mt-2 w-full rounded-2xl bg-black/55 border-2 border-amber-300/60 p-4 space-y-3">
                   <button
@@ -1191,14 +1744,39 @@ export function GreetingsCenterModal({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => handleShareWhatsApp(openedCard)}
-                className="mt-1 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-xs font-black text-white"
-              >
-                <Share2 className="h-4 w-4" />
-                {copy.whatsappBtn}
-              </button>
+              <div className="grid grid-cols-2 gap-2 w-full mt-1">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPoster(openedCard)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 py-2.5 text-xs font-black text-white"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Save PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleShareWhatsApp(payloadFromCard(openedCard))}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-xs font-black text-white"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  {copy.whatsappBtn}
+                </button>
+              </div>
+
+              {openedCard.isSharedLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenedCard(null);
+                    setShowScannerInViewer(false);
+                    setTab('create');
+                    onClearSharedCard?.();
+                  }}
+                  className="w-full rounded-xl border border-amber-300/60 bg-amber-400/15 py-2 text-xs font-black text-amber-200 hover:bg-amber-400/25"
+                >
+                  ✨ Create Your Own Free Poster / Card
+                </button>
+              )}
             </div>
           </div>
         </div>

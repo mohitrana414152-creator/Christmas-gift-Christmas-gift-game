@@ -193,6 +193,31 @@ export function HomeDashboard({
 
       {/* 2. MAIN CENTER CONTENT */}
       <main className="my-auto py-2 sm:py-3 max-w-4xl mx-auto w-full flex flex-col items-center">
+        {/* Top Priority: Create & Share Poster with Photo */}
+        <button
+          type="button"
+          data-top-poster-banner="true"
+          onClick={onOpenStudio}
+          className="w-full mb-3 flex items-center justify-between gap-3 rounded-2xl sm:rounded-3xl border-2 border-amber-300/80 bg-gradient-to-r from-[#7f1d1d]/95 via-[#9f1239]/90 to-[#14532d]/95 px-4 py-3 text-left shadow-xl hover:scale-[1.01] active:scale-[0.99] transition"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-2xl shadow">
+              🖼️
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-amber-200 leading-tight">
+                Create & Share Poster with Photo
+              </div>
+              <div className="text-[11px] text-white/90 leading-snug mt-0.5">
+                Add photo, AI text, invite, business offer or your own UPI QR & send anywhere!
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-amber-300 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow">
+            Open →
+          </span>
+        </button>
+
         {/* Featured Event Card (Screenshot 03 style) */}
         <div className="w-full relative overflow-hidden rounded-2xl sm:rounded-3xl border-2 border-amber-400/30 bg-gradient-to-r from-[#1a1444]/90 via-[#0d2a4a]/90 to-[#0e3b2e]/90 p-4 sm:p-5 shadow-2xl mb-3">
           <div className="absolute -top-12 -right-12 h-40 w-40 rounded-full bg-amber-400/10 blur-2xl" />
