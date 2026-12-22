@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
+import { CustomLevelModal } from './components/CustomLevelModal';
 import { DailyRewardsModal } from './components/DailyRewardsModal';
 import { GameHud } from './components/GameHud';
+import { GreetingsCenterModal } from './components/GreetingsCenterModal';
 import { HolidayHubModal } from './components/HolidayHubModal';
+import { HomeDashboard } from './components/HomeDashboard';
+import { LuckySpinModal } from './components/LuckySpinModal';
 import { ProfileModal } from './components/ProfileModal';
+import { RewardsInventoryModal } from './components/RewardsInventoryModal';
+import { ScannerModal } from './components/ScannerModal';
 import { SecretPuzzleModal } from './components/SecretPuzzleModal';
 import { ShopWalletModal } from './components/ShopWalletModal';
 import { SocialModal } from './components/SocialModal';
 import { OutcomeModal, PauseModal } from './components/StatusModals';
 import { StoryIntroModal } from './components/StoryIntroModal';
-import { TitleOverlay } from './components/TitleOverlay';
+import { CreativeStudioModal } from './components/studio/CreativeStudioModal';
+import { UpiQrInviteModal } from './components/UpiQrInviteModal';
 import { WardrobeModal } from './components/WardrobeModal';
 import { CHRISTMAS_SONGS, FestiveAudio } from './game/audio';
 import { MAX_HEARTS } from './game/data';
@@ -39,9 +46,11 @@ import {
   toggleGiftCardStock,
   unlockAvatarFrame,
   unlockCharacter,
+  unlockNextLevelForced,
   unlockSticker,
   unlockTrail,
   updatePlayerProfile,
+  updatePlayerUpi,
   updateWithdrawalStatus,
 } from './game/rules';
 import { AvatarFrameId, CharacterId, HudSnapshot, PlayerProfile, PlayerProgress, TrailId, WithdrawalRequest } from './game/types';
@@ -50,6 +59,7 @@ function createInitialHud(progress: PlayerProgress, levelId: number): HudSnapsho
   const lvl = getLevelById(levelId);
   return {
     phase: 'title',
+    gameMode: 'story',
     levelId: lvl.id,
     levelName: lvl.name,
     theme: lvl.theme,
@@ -57,6 +67,8 @@ function createInitialHud(progress: PlayerProgress, levelId: number): HudSnapsho
     score: 0,
     highScore: progress.highScore,
     coins: 0,
+    gems: progress.gems ?? 0,
+    timeRemaining: 0,
     gifts: 0,
     targetGifts: lvl.targetGifts,
     distance: 0,
@@ -102,7 +114,22 @@ export default function App() {
   const [selectedLevelId, setSelectedLevelId] = useState<number>(1);
   const [hud, setHud] = useState<HudSnapshot>(() => createInitialHud(loadProgress(), 1));
   const [activeModal, setActiveModal] = useState<
-    'none' | 'wardrobe' | 'daily' | 'hub' | 'profile' | 'social' | 'shop' | 'story' | 'admin'
+    | 'none'
+    | 'wardrobe'
+    | 'daily'
+    | 'hub'
+    | 'profile'
+    | 'social'
+    | 'shop'
+    | 'story'
+    | 'admin'
+    | 'upi_share'
+    | 'studio'
+    | 'rewards_inventory'
+    | 'scanner'
+    | 'custom_level'
+    | 'lucky_spin'
+    | 'greetings_center'
   >('none');
   const [lastClaimBanner, setLastClaimBanner] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -217,9 +244,11 @@ export default function App() {
 
   const handleNextLevel = (nextLevelId: number) => {
     audioRef.current?.playClick();
+    const updated = unlockNextLevelForced(progress, nextLevelId);
+    persistAndSync(updated);
     setSelectedLevelId(nextLevelId);
     setActiveModal('none');
-    engineRef.current?.startRun(nextLevelId);
+    engineRef.current?.startRun(nextLevelId, 'story');
   };
 
   const handlePlayAgain = () => {
@@ -367,6 +396,15 @@ export default function App() {
     showToast('Profile saved on this device!');
   };
 
+  const handleUpdateUpi = (patch: { upiId?: string; upiQrDataUrl?: string | null }) => {
+    const res = updatePlayerUpi(progress, patch);
+    if (!res.ok) return { ok: false, message: res.message };
+    audioRef.current?.playPowerUp();
+    persistAndSync(res.progress);
+    showToast(res.message);
+    return { ok: true, message: res.message };
+  };
+
   const handleUnlockFrame = (frameId: AvatarFrameId) => {
     const res = unlockAvatarFrame(progress, frameId);
     if (!res.ok) {
@@ -494,18 +532,28 @@ export default function App() {
         />
       </div>
 
-      {/* Live Title Screen */}
+      {/* Cartoon Home Dashboard (No Login Required - Pure Guest Mode) */}
       {hud.phase === 'title' && activeModal === 'none' && (
-        <TitleOverlay
+        <HomeDashboard
           progress={progress}
           selectedLevelId={selectedLevelId}
           dailyReady={dailyStatus.canClaim}
-          bonusReady={bonusReady}
           hubReadyCount={hubReadyCount}
           currentSongTitle={currentSongMeta.title}
           isMusicPlaying={isMusicPlaying}
           onSelectLevel={handleSelectLevel}
-          onStart={handleStart}
+          onStartRun={(levelId, mode = 'story') => {
+            audioRef.current?.playClick();
+            const updated = unlockNextLevelForced({ ...progress, storySeen: true }, levelId);
+            persistAndSync(updated);
+            setSelectedLevelId(levelId);
+            setActiveModal('none');
+            if (mode === 'endless') {
+              engineRef.current?.startRun(7, 'endless');
+            } else {
+              engineRef.current?.startRun(levelId, mode);
+            }
+          }}
           onOpenWardrobe={() => {
             audioRef.current?.playClick();
             setActiveModal('wardrobe');
@@ -539,8 +587,32 @@ export default function App() {
             audioRef.current?.playClick();
             setActiveModal('admin');
           }}
+          onOpenUpiShare={() => {
+            audioRef.current?.playClick();
+            setActiveModal('upi_share');
+          }}
+          onOpenStudio={() => {
+            audioRef.current?.playClick();
+            setActiveModal('greetings_center');
+          }}
+          onOpenRewardsInventory={() => {
+            audioRef.current?.playClick();
+            setActiveModal('rewards_inventory');
+          }}
+          onOpenScanner={() => {
+            audioRef.current?.playClick();
+            setActiveModal('scanner');
+          }}
+          onOpenCustomLevel={() => {
+            audioRef.current?.playClick();
+            setActiveModal('custom_level');
+          }}
+          onOpenLuckySpin={() => {
+            audioRef.current?.playClick();
+            setActiveModal('lucky_spin');
+          }}
           onToggleMusic={handleToggleMusic}
-          onNextSong={handleNextSong}
+          onToggleSound={() => engineRef.current?.toggleSound()}
         />
       )}
 
@@ -552,12 +624,15 @@ export default function App() {
           onToggleSound={() => engineRef.current?.toggleSound()}
           onNextSong={handleNextSong}
           onPause={() => engineRef.current?.pause()}
-          onRestart={() => engineRef.current?.startRun(hud.levelId)}
+          onRestart={() => engineRef.current?.startRun(hud.levelId, hud.gameMode)}
           onJumpPress={() => engineRef.current?.triggerJumpInput()}
           onJumpRelease={() => engineRef.current?.releaseJumpInput()}
           onSlidePress={() => engineRef.current?.triggerSlideInput()}
           onSlideRelease={() => engineRef.current?.releaseSlideInput()}
           onAttackPress={() => engineRef.current?.triggerAttackInput()}
+          onLeftPress={() => engineRef.current?.triggerLeftInput()}
+          onRightPress={() => engineRef.current?.triggerRightInput()}
+          onNextLevel={handleNextLevel}
         />
       )}
 
@@ -584,7 +659,9 @@ export default function App() {
           currentSongIndex={currentSongIndex}
           onSelectSong={handleSelectSong}
           onResume={() => engineRef.current?.resume()}
-          onRestart={() => engineRef.current?.startRun(hud.levelId)}
+          onRestart={() => engineRef.current?.startRun(hud.levelId, hud.gameMode)}
+          onNextLevel={handleNextLevel}
+          levelId={hud.levelId}
           onOpenWardrobe={() => {
             audioRef.current?.playClick();
             setActiveModal('wardrobe');
@@ -725,6 +802,100 @@ export default function App() {
           progress={progress}
           onUpdateWithdrawalStatus={handleUpdateWithdrawalStatus}
           onToggleGiftCardStock={handleToggleGiftCardStock}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'upi_share' && (
+        <UpiQrInviteModal
+          progress={progress}
+          onUpdateUpi={handleUpdateUpi}
+          onNotify={showToast}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'studio' && (
+        <CreativeStudioModal
+          onNotify={showToast}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('greetings_center');
+          }}
+        />
+      )}
+
+      {activeModal === 'greetings_center' && (
+        <GreetingsCenterModal
+          progress={progress}
+          onUpdateProgress={persistAndSync}
+          onOpenFullStudio={() => {
+            audioRef.current?.playClick();
+            setActiveModal('studio');
+          }}
+          onNotify={showToast}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'rewards_inventory' && (
+        <RewardsInventoryModal
+          progress={progress}
+          onUpdateProgress={persistAndSync}
+          onShowToast={showToast}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'scanner' && (
+        <ScannerModal
+          progress={progress}
+          onUpdateProgress={persistAndSync}
+          onShowToast={showToast}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'custom_level' && (
+        <CustomLevelModal
+          progress={progress}
+          onUpdateProgress={persistAndSync}
+          onShowToast={showToast}
+          onPlayCustomLevel={(lvl) => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+            const targetId = lvl.difficulty === 'Easy' ? 1 : lvl.difficulty === 'Medium' ? 3 : 5;
+            setSelectedLevelId(targetId);
+            engineRef.current?.startRun(targetId, 'custom');
+            showToast(`Playing "${lvl.name}"!`);
+          }}
+          onClose={() => {
+            audioRef.current?.playClick();
+            setActiveModal('none');
+          }}
+        />
+      )}
+
+      {activeModal === 'lucky_spin' && (
+        <LuckySpinModal
+          progress={progress}
+          onUpdateProgress={persistAndSync}
+          onShowToast={showToast}
           onClose={() => {
             audioRef.current?.playClick();
             setActiveModal('none');

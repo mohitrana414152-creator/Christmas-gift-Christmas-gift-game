@@ -907,6 +907,81 @@ export function drawPowerUp(
   ctx.restore();
 }
 
+export function drawGem(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  time: number
+): void {
+  const bob = Math.sin(time * 5 + x * 0.04) * 4;
+  const glint = (Math.sin(time * 6 + y * 0.05) + 1) * 0.5;
+  ctx.save();
+  ctx.translate(x, y + bob);
+
+  // Soft cyan glow
+  ctx.fillStyle = `rgba(56, 189, 248, ${0.35 + glint * 0.25})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Diamond geometry (top table, crown, pavilion)
+  const w = radius * 1.25;
+  const h = radius * 1.45;
+  const topH = -h * 0.5;
+  const midH = -h * 0.15;
+  const botH = h * 0.55;
+  const shoulderW = w * 0.85;
+  const tableW = w * 0.45;
+
+  // Background body gradient
+  const grad = ctx.createLinearGradient(0, topH, 0, botH);
+  grad.addColorStop(0, '#e0f2fe');
+  grad.addColorStop(0.35, '#38bdf8');
+  grad.addColorStop(0.8, '#0284c7');
+  grad.addColorStop(1, '#0369a1');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#075985';
+  ctx.lineWidth = 2.2;
+
+  ctx.beginPath();
+  ctx.moveTo(-tableW, topH);
+  ctx.lineTo(tableW, topH);
+  ctx.lineTo(shoulderW, midH);
+  ctx.lineTo(0, botH);
+  ctx.lineTo(-shoulderW, midH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Facet lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 1.2;
+  // Center table to point
+  ctx.beginPath();
+  ctx.moveTo(0, topH);
+  ctx.lineTo(0, botH);
+  ctx.moveTo(-tableW, topH);
+  ctx.lineTo(0, botH);
+  ctx.moveTo(tableW, topH);
+  ctx.lineTo(0, botH);
+  ctx.moveTo(-tableW, topH);
+  ctx.lineTo(-shoulderW, midH);
+  ctx.moveTo(tableW, topH);
+  ctx.lineTo(shoulderW, midH);
+  ctx.stroke();
+
+  // Glint sparkle on top corner
+  if (glint > 0.4) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-tableW * 0.6, topH + 3, 2.5 * glint, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 export interface ObstacleDrawParams {
   kind: ObstacleKind;
   x: number;
@@ -1144,6 +1219,118 @@ export function drawObstacle(ctx: CanvasRenderingContext2D, obs: ObstacleDrawPar
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (kind === 'giant_gift') {
+    // Screenshot 09: Giant wrapped festive red gift box with gold ribbon
+    ctx.fillStyle = 'rgba(15, 31, 61, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY + 2, w * 0.48, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const boxGrad = ctx.createLinearGradient(x, y, x, y + h);
+    boxGrad.addColorStop(0, '#ef4444');
+    boxGrad.addColorStop(0.5, '#dc2626');
+    boxGrad.addColorStop(1, '#991b1b');
+    ctx.fillStyle = boxGrad;
+    ctx.strokeStyle = '#450a0a';
+    ctx.lineWidth = 2.5;
+    roundRectPath(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Golden vertical & horizontal ribbon
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(cx - 5, y, 10, h);
+    ctx.fillRect(x, cy - 5, w, 10);
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - 5, y, 10, h);
+    ctx.strokeRect(x, cy - 5, w, 10);
+
+    // Fluffy gold bow on top
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.ellipse(cx - 9, y - 4, 10, 6, -0.28, 0, Math.PI * 2);
+    ctx.ellipse(cx + 9, y - 4, 10, 6, 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'spring_pad') {
+    // Incredible Jack: Bouncy peppermint jump springboard
+    ctx.fillStyle = 'rgba(15, 31, 61, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY + 2, w * 0.5, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Metal base
+    ctx.fillStyle = '#334155';
+    roundRectPath(ctx, x + 4, groundY - 6, w - 8, 6, 2);
+    ctx.fill();
+
+    // Peppermint coiled spring
+    const coils = 3;
+    const springH = h - 14;
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let c = 0; c < coils; c++) {
+      const sy = groundY - 6 - (c + 0.5) * (springH / coils);
+      ctx.moveTo(cx - 10, sy);
+      ctx.lineTo(cx + 10, sy - 4);
+    }
+    ctx.stroke();
+
+    // Golden bounce cap
+    const capGrad = ctx.createLinearGradient(x, y, x, y + 10);
+    capGrad.addColorStop(0, '#fde047');
+    capGrad.addColorStop(1, '#d97706');
+    ctx.fillStyle = capGrad;
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, x, y, w, 10, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Upward arrow on bounce pad
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx, y + 2);
+    ctx.lineTo(cx - 5, y + 7);
+    ctx.lineTo(cx + 5, y + 7);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'wooden_crate') {
+    // Incredible Jack: Breakable wooden treasure block
+    ctx.fillStyle = 'rgba(15, 31, 61, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY + 2, w * 0.48, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const crateGrad = ctx.createLinearGradient(x, y, x, y + h);
+    crateGrad.addColorStop(0, '#b45309');
+    crateGrad.addColorStop(0.5, '#92400e');
+    crateGrad.addColorStop(1, '#78350f');
+    ctx.fillStyle = crateGrad;
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, x, y, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cross planks
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 4);
+    ctx.lineTo(x + w - 4, y + h - 4);
+    ctx.moveTo(x + w - 4, y + 4);
+    ctx.lineTo(x + 4, y + h - 4);
+    ctx.stroke();
+
+    // Metallic corner braces
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x + 2, y + 2, 6, 6);
+    ctx.fillRect(x + w - 8, y + 2, 6, 6);
+    ctx.fillRect(x + 2, y + h - 8, 6, 6);
+    ctx.fillRect(x + w - 8, y + h - 8, 6, 6);
   }
   ctx.restore();
 }

@@ -4,6 +4,7 @@ import { CHRISTMAS_SONGS } from './audio';
 import {
   applyReferralCode,
   applyRunResult,
+  buildUpiPaymentLink,
   calculateComboMultiplier,
   calculatePickupScore,
   calculateStars,
@@ -36,6 +37,7 @@ import {
   unlockCharacter,
   unlockTrail,
   updatePlayerProfile,
+  updatePlayerUpi,
   validateAlertContact,
   validateUpiId,
 } from './rules';
@@ -430,3 +432,39 @@ test('UPI deep link uses owner FamX ID and send/request logs remain pending with
   assert.equal(payRes.progress.adminRevenueUsd, 0);
 });
 
+test('buildUpiPaymentLink and updatePlayerUpi validate player UPI ID and private QR image safely', () => {
+  const customLink = buildUpiPaymentLink('friend@okicici', 'Aarav Hero', 75, 'Invite Gift');
+  assert.ok(customLink.startsWith('upi://pay?'));
+  assert.ok(customLink.includes(encodeURIComponent('friend@okicici')));
+  assert.ok(customLink.includes('pn=Aarav+Hero') || customLink.includes('pn=Aarav%20Hero'));
+  assert.ok(customLink.includes('am=75'));
+  assert.ok(customLink.includes('cu=INR'));
+
+  // Reject invalid UPI ID
+  const badUpi = updatePlayerUpi(DEFAULT_PROGRESS, { upiId: 'not-valid' });
+  assert.equal(badUpi.ok, false);
+  assert.equal(badUpi.progress.profile.upiId ?? '', '');
+
+  // Save valid UPI ID
+  const saved = updatePlayerUpi(DEFAULT_PROGRESS, { upiId: '  hero@fam  ' });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.progress.profile.upiId, 'hero@fam');
+
+  // Reject non-image QR payload
+  const badQr = updatePlayerUpi(saved.progress, { upiQrDataUrl: 'javascript:alert(1)' });
+  assert.equal(badQr.ok, false);
+  assert.equal(badQr.progress.profile.upiQrDataUrl, null);
+
+  // Accept data:image QR payload and preserve UPI ID
+  const fakePng = 'data:image/png;base64,iVBORw0KGgo=';
+  const savedQr = updatePlayerUpi(saved.progress, { upiQrDataUrl: fakePng });
+  assert.equal(savedQr.ok, true);
+  assert.equal(savedQr.progress.profile.upiId, 'hero@fam');
+  assert.equal(savedQr.progress.profile.upiQrDataUrl, fakePng);
+
+  // Allow clearing both
+  const cleared = updatePlayerUpi(savedQr.progress, { upiId: '', upiQrDataUrl: null });
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.progress.profile.upiId, '');
+  assert.equal(cleared.progress.profile.upiQrDataUrl, null);
+});

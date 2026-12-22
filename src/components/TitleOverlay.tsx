@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BookOpen, Gift, Lock, Music, Pause, Play, ShieldCheck, Shirt, ShoppingBag, SkipForward, Smile } from 'lucide-react';
+import { Bell, BookOpen, Gift, Lock, Music, Pause, Play, QrCode, ShieldCheck, Shirt, ShoppingBag, SkipForward, Smile, Sparkles } from 'lucide-react';
 import { LEVELS } from '../game/data';
 import { getChildrenForLevel, getChristmasCountdown, getRescuedCountForLevel } from '../game/rules';
 import { AVATAR_FRAMES, PRESET_AVATARS } from '../game/socialData';
@@ -24,6 +24,8 @@ interface TitleOverlayProps {
   onOpenShop: () => void;
   onOpenStory: () => void;
   onOpenAdmin: () => void;
+  onOpenUpiShare: () => void;
+  onOpenStudio: () => void;
   onToggleMusic: () => void;
   onNextSong: () => void;
 }
@@ -46,6 +48,8 @@ export function TitleOverlay({
   onOpenShop,
   onOpenStory,
   onOpenAdmin,
+  onOpenUpiShare,
+  onOpenStudio,
   onToggleMusic,
   onNextSong,
 }: TitleOverlayProps) {
@@ -282,6 +286,24 @@ export function TitleOverlay({
           >
             <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
             Shop, Sell &amp; UPI
+          </button>
+          <button
+            type="button"
+            data-open-upi-share="true"
+            onClick={onOpenUpiShare}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0c1830]/85 border border-sky-300/40 px-3 py-1.5 text-xs font-bold text-sky-200 hover:border-amber-300/70 transition"
+          >
+            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+            UPI QR Share
+          </button>
+          <button
+            type="button"
+            data-open-studio="true"
+            onClick={onOpenStudio}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2b1432]/85 border border-amber-300/50 px-3 py-1.5 text-xs font-bold text-amber-100 hover:border-amber-300 transition"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            Card Studio
           </button>
         </div>
 

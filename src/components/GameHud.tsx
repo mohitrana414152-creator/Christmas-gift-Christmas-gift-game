@@ -14,6 +14,9 @@ interface GameHudProps {
   onSlidePress: () => void;
   onSlideRelease: () => void;
   onAttackPress: () => void;
+  onLeftPress?: () => void;
+  onRightPress?: () => void;
+  onNextLevel?: (nextLevelId: number) => void;
 }
 
 export function GameHud({
@@ -28,6 +31,9 @@ export function GameHud({
   onSlidePress,
   onSlideRelease,
   onAttackPress,
+  onLeftPress,
+  onRightPress,
+  onNextLevel,
 }: GameHudProps) {
   const progressPct = hud.isEndless
     ? 100
@@ -137,7 +143,7 @@ export function GameHud({
           )}
         </div>
 
-        {/* Center Boss HP Bar */}
+        {/* Center Boss HP Bar + instant Next Level option */}
         {hud.bossActive && hud.bossMaxHp > 0 && (
           <div className="hidden sm:flex flex-col items-center gap-1 min-w-[200px] max-w-[300px] flex-1 px-2">
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-200 hud-text-shadow">
@@ -149,6 +155,19 @@ export function GameHud({
                 style={{ width: `${Math.max(0, Math.round((hud.bossHp / hud.bossMaxHp) * 100))}%` }}
               />
             </div>
+            {!hud.isEndless && onNextLevel && (
+              <button
+                type="button"
+                data-hud-next-level="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNextLevel(hud.levelId < 6 ? hud.levelId + 1 : 1);
+                }}
+                className="pointer-events-auto mt-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-500 px-3 py-1 text-[11px] font-black text-slate-950 shadow-lg hover:scale-105 active:scale-95 transition"
+              >
+                Next Level: Lv {hud.levelId < 6 ? hud.levelId + 1 : 1} →
+              </button>
+            )}
           </div>
         )}
 
@@ -162,13 +181,22 @@ export function GameHud({
               {hud.score.toLocaleString()}
             </div>
             <div className="mt-1 flex items-center justify-end gap-2.5 sm:gap-3 text-xs sm:text-sm font-bold text-snow hud-text-shadow tabular-nums">
+              {hud.gameMode === 'time_attack' && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/25 border border-amber-300/60 px-2 py-0.5 text-amber-200" aria-label={`Time remaining: ${hud.timeRemaining} seconds`}>
+                  ⏱ {String(Math.floor(hud.timeRemaining / 60)).padStart(2, '0')}:{String(hud.timeRemaining % 60).padStart(2, '0')}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1" aria-label={`Gifts collected: ${hud.gifts}`}>
                 <GiftIcon className="h-4 w-4" />
                 {hud.isEndless ? hud.gifts : `${hud.gifts}/${hud.targetGifts}`}
               </span>
-              <span className="inline-flex items-center gap-1" aria-label={`Coins collected: ${hud.coins}`}>
+              <span className="inline-flex items-center gap-1 text-amber-200" aria-label={`Coins collected: ${hud.coins}`}>
                 <CoinIcon className="h-4 w-4" />
                 {hud.coins}
+              </span>
+              <span className="inline-flex items-center gap-1 text-cyan-200" aria-label={`Gems collected: ${hud.gems}`}>
+                <span aria-hidden="true">💎</span>
+                {hud.gems ?? 0}
               </span>
               {hud.candyCanes > 0 && (
                 <span className="hidden sm:inline-flex items-center gap-1" aria-label={`Candy canes: ${hud.candyCanes}`}>
@@ -253,29 +281,85 @@ export function GameHud({
               style={{ width: `${Math.max(0, Math.round((hud.bossHp / hud.bossMaxHp) * 100))}%` }}
             />
           </div>
+          {!hud.isEndless && onNextLevel && (
+            <button
+              type="button"
+              data-hud-next-level-mobile="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                onNextLevel(hud.levelId < 6 ? hud.levelId + 1 : 1);
+              }}
+              className="pointer-events-auto mt-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-500 px-3 py-1 text-[11px] font-black text-slate-950 shadow-lg active:scale-95 transition"
+            >
+              Next Level: Lv {hud.levelId < 6 ? hud.levelId + 1 : 1} →
+            </button>
+          )}
         </div>
       )}
 
       {/* Bottom mobile-friendly tactile controls (always handy on touch / compact screens) */}
       <div className="flex items-end justify-between pb-1">
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Slide"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onSlidePress();
-          }}
-          onPointerUp={(e) => {
-            e.stopPropagation();
-            onSlideRelease();
-          }}
-          onPointerLeave={onSlideRelease}
-          className="pointer-events-auto flex md:hidden h-16 w-16 flex-col items-center justify-center rounded-2xl bg-[#101f3a]/80 border-2 border-[#e5a93c]/60 text-snow active:scale-95 transition select-none"
-        >
-          <ArrowDown className="h-6 w-6 text-amber-300" aria-hidden="true" />
-          <span className="text-[10px] font-bold uppercase tracking-wide">Slide</span>
-        </button>
+        {/* Circular virtual D-Pad (matching Screenshot 09) */}
+        <div className="pointer-events-auto relative flex md:hidden h-24 w-24 items-center justify-center rounded-full bg-[#0a1833]/75 border-2 border-cyan-300/40 backdrop-blur-xs shadow-xl select-none">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Up / Jump"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onJumpPress();
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onJumpRelease();
+            }}
+            className="absolute top-1 left-1/2 -translate-x-1/2 flex h-8 w-8 items-center justify-center rounded-full text-amber-200 active:bg-white/20"
+          >
+            <ArrowUp className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Down / Slide"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onSlidePress();
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onSlideRelease();
+            }}
+            onPointerLeave={onSlideRelease}
+            className="absolute bottom-1 left-1/2 -translate-x-1/2 flex h-8 w-8 items-center justify-center rounded-full text-amber-200 active:bg-white/20"
+          >
+            <ArrowDown className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Slow / Left"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onLeftPress?.();
+            }}
+            className="absolute left-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full text-snow/85 active:bg-white/20 text-sm font-black"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Dash / Right"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onRightPress?.();
+            }}
+            className="absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full text-snow/85 active:bg-white/20 text-sm font-black"
+          >
+            ›
+          </button>
+          <div className="h-6 w-6 rounded-full bg-white/15 border border-white/25" />
+        </div>
 
         <div className="hidden md:flex items-center gap-3 text-xs font-bold text-[#10213d] tabular-nums [text-shadow:0_1px_0_rgba(255,255,255,0.85)]">
           <span>

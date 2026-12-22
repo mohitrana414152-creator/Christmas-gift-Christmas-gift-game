@@ -31,6 +31,7 @@ import {
   drawFinishGate,
   drawGift,
   drawGoldCoin,
+  drawGem,
   drawLamppost,
   drawObstacle,
   drawPlayerCharacter,
@@ -191,6 +192,9 @@ export class GameEngine {
   // Run counters
   private score = 0;
   private coins = 0;
+  private gems = 0;
+  private gameMode: 'story' | 'endless' | 'time_attack' | 'custom' = 'story';
+  private timeRemaining = 90;
   private gifts = 0;
   private candyCanes = 0;
   private distance = 0;
@@ -405,10 +409,15 @@ export class GameEngine {
     this.pushHudSnapshot(true);
   }
 
-  public startRun(levelId?: number): void {
+  public startRun(
+    levelId?: number,
+    mode: 'story' | 'endless' | 'time_attack' | 'custom' = 'story'
+  ): void {
     if (typeof levelId === 'number') {
       this.level = getLevelById(levelId);
     }
+    this.gameMode = mode;
+    this.timeRemaining = mode === 'time_attack' ? 90 : 0;
     this.audio.unlock();
     this.audio.startMusic();
     this.clearHeldInputs();
@@ -440,6 +449,7 @@ export class GameEngine {
     this.boostTime = 0;
     this.score = 0;
     this.coins = 0;
+    this.gems = 0;
     this.gifts = 0;
     this.candyCanes = 0;
     this.distance = 0;
@@ -631,6 +641,16 @@ export class GameEngine {
 
   public releaseSlideInput(): void {
     this.slideHeld = false;
+  }
+
+  public triggerLeftInput(): void {
+    if (this.phase !== 'playing') return;
+    this.currentSpeed = Math.max(this.level.baseSpeed * 0.72, this.currentSpeed - 65);
+  }
+
+  public triggerRightInput(): void {
+    if (this.phase !== 'playing') return;
+    this.currentSpeed = Math.min(this.level.maxSpeed * 1.25, this.currentSpeed + 65);
   }
 
   public toggleSound(): boolean {
@@ -1031,6 +1051,14 @@ export class GameEngine {
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
+    if (this.gameMode === 'time_attack') {
+      this.timeRemaining -= dt;
+      if (this.timeRemaining <= 0) {
+        this.timeRemaining = 0;
+        this.finishRun(this.score >= 500);
+        return;
+      }
+    }
     if (this.lastRescuedTimer > 0) {
       this.lastRescuedTimer -= dt;
       if (this.lastRescuedTimer <= 0) {
@@ -1294,9 +1322,11 @@ export class GameEngine {
 
   private spawnObstacleWave(): void {
     const allowed = this.level.unlocksObstacles;
-    // Ensure opening 7s uses gentle readable hazards
+    // Include Incredible Jack mechanics: springboards, crates, and giant gifts
     const pool: ObstacleKind[] =
-      this.elapsedRunTime < 7 ? ['snowball'] : allowed;
+      this.elapsedRunTime < 7
+        ? ['snowball', 'wooden_crate']
+        : [...allowed, 'giant_gift', 'spring_pad', 'wooden_crate'];
     const pick = pool[Math.floor(Math.random() * pool.length)];
     const spawnX = this.width + 60;
 
@@ -1454,6 +1484,77 @@ export class GameEngine {
         w: 48,
         h: 68,
         vx: -18,
+        vy: 0,
+        rotation: 0,
+        telegraph: 0,
+        telegraphPlayed: false,
+        thrown: false,
+        passed: false,
+      });
+    } else if (pick === 'giant_gift') {
+      const size = 56;
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind: 'giant_gift',
+        x: spawnX,
+        y: this.groundY - size,
+        w: size,
+        h: size,
+        vx: 0,
+        vy: 0,
+        rotation: 0,
+        telegraph: 0,
+        telegraphPlayed: false,
+        thrown: false,
+        passed: false,
+      });
+      this.pickups.push({
+        id: this.nextEntityId++,
+        kind: 'gem',
+        x: spawnX + size / 2,
+        y: this.groundY - size - 42,
+        size: 16,
+        variant: 0,
+        collected: false,
+      });
+    } else if (pick === 'spring_pad') {
+      const w = 52;
+      const h = 26;
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind: 'spring_pad',
+        x: spawnX,
+        y: this.groundY - h,
+        w,
+        h,
+        vx: 0,
+        vy: 0,
+        rotation: 0,
+        telegraph: 0,
+        telegraphPlayed: false,
+        thrown: false,
+        passed: false,
+      });
+      this.spawnCoinArc(spawnX + w / 2, this.groundY - 230, 5);
+      this.pickups.push({
+        id: this.nextEntityId++,
+        kind: 'gem',
+        x: spawnX + w / 2,
+        y: this.groundY - 260,
+        size: 18,
+        variant: 0,
+        collected: false,
+      });
+    } else if (pick === 'wooden_crate') {
+      const size = 46;
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind: 'wooden_crate',
+        x: spawnX,
+        y: this.groundY - size,
+        w: size,
+        h: size,
+        vx: 0,
         vy: 0,
         rotation: 0,
         telegraph: 0,
@@ -1624,22 +1725,37 @@ export class GameEngine {
         }
         const oBox: Rect = { x: obs.x, y: obs.y, w: obs.w, h: obs.h };
         if (rectIntersects(prBox, oBox)) {
-          const isEnemy =
-            obs.kind === 'frost_goblin' ||
-            obs.kind === 'ice_bat' ||
-            obs.kind === 'candy_knight' ||
-            obs.kind === 'snowman_tosser';
-          if (isEnemy) {
-            this.enemiesDefeated += 1;
-            this.coins += 6;
-            this.score += 90;
-            this.audio.playEnemyDefeat();
-            this.particles.emitText(obs.x + obs.w / 2, obs.y - 10, 'POOF +90!', '#fde047', 1);
-          } else {
-            this.score += 35;
+          if (obs.kind === 'giant_gift') {
+            this.coins += 15;
+            this.gems += 1;
+            this.score += 250;
+            this.audio.playGift();
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 24, ['#ef4444', '#fde047', '#38bdf8', '#ffffff'], 95, 260, 'ribbon', 260);
+            this.particles.emitText(obs.x + obs.w / 2, obs.y - 12, 'GIFT BLAST +1💎', '#fde047', 1.25);
+          } else if (obs.kind === 'wooden_crate') {
+            this.coins += 5;
+            this.score += 120;
             this.audio.playHit(true);
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 18, ['#d97706', '#92400e', '#fde047', '#ffffff'], 75, 210, 'star', 200);
+            this.particles.emitText(obs.x + obs.w / 2, obs.y - 10, 'CRATE SMASH +5🪙', '#fde047', 1.1);
+          } else {
+            const isEnemy =
+              obs.kind === 'frost_goblin' ||
+              obs.kind === 'ice_bat' ||
+              obs.kind === 'candy_knight' ||
+              obs.kind === 'snowman_tosser';
+            if (isEnemy) {
+              this.enemiesDefeated += 1;
+              this.coins += 6;
+              this.score += 90;
+              this.audio.playEnemyDefeat();
+              this.particles.emitText(obs.x + obs.w / 2, obs.y - 10, 'POOF +90!', '#fde047', 1);
+            } else {
+              this.score += 35;
+              this.audio.playHit(true);
+            }
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 14, ['#fde047', '#7dd3fc', '#ffffff'], 70, 210, 'star', 180);
           }
-          this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 14, ['#fde047', '#7dd3fc', '#ffffff'], 70, 210, 'star', 180);
           this.obstacles.splice(j, 1);
           hit = true;
           break;
@@ -1705,7 +1821,18 @@ export class GameEngine {
   private spawnPickupPattern(): void {
     const startX = this.width + 40;
     const roll = Math.random();
-    if (roll < 0.42) {
+    if (roll < 0.22) {
+      // Sparkling faceted 3D cyan diamond / gem
+      this.pickups.push({
+        id: this.nextEntityId++,
+        kind: 'gem',
+        x: startX,
+        y: this.groundY - (Math.random() < 0.45 ? 122 : 46),
+        size: 16,
+        variant: 0,
+        collected: false,
+      });
+    } else if (roll < 0.52) {
       // High or ground gift + escort coins
       const high = Math.random() < 0.45;
       const y = high ? this.groundY - 122 : this.groundY - 40;
@@ -1718,7 +1845,7 @@ export class GameEngine {
         variant: Math.floor(Math.random() * 3),
         collected: false,
       });
-    } else if (roll < 0.72) {
+    } else if (roll < 0.76) {
       // Festive candy cane
       this.pickups.push({
         id: this.nextEntityId++,
@@ -1837,6 +1964,66 @@ export class GameEngine {
       // Skip active collision while falling icicle is still telegraphing high offscreen
       if (obs.kind === 'falling_icicle' && !obs.thrown) continue;
 
+      // 1. Springboard Bounce: launches Santa high into the air!
+      if (obs.kind === 'spring_pad') {
+        const springBox: Rect = { x: obs.x - 4, y: obs.y - 14, w: obs.w + 8, h: obs.h + 14 };
+        if (rectIntersects(playerBox, springBox)) {
+          this.playerVy = -880;
+          this.grounded = false;
+          this.scaleX = 0.75;
+          this.scaleY = 1.35;
+          this.audio.playJump();
+          this.particles.burst(obs.x + obs.w / 2, obs.y + 4, 16, ['#fde047', '#ef4444', '#ffffff'], 80, 220, 'star', 220);
+          this.particles.emitText(this.playerBaseX, this.groundY + this.playerY - 40, 'SPRING BOUNCE!', '#fde047', 1.1);
+          continue;
+        }
+      }
+
+      // 2. Incredible Jack Head Stomp Mechanic!
+      const playerFeetY = this.groundY + this.playerY;
+      const isStompable =
+        obs.kind === 'snowball' ||
+        obs.kind === 'thrown_snowball' ||
+        obs.kind === 'frost_goblin' ||
+        obs.kind === 'ice_bat' ||
+        obs.kind === 'candy_knight' ||
+        obs.kind === 'wooden_crate' ||
+        obs.kind === 'giant_gift';
+
+      if (isStompable && this.playerVy > 40 && playerFeetY <= obs.y + obs.h * 0.65) {
+        const stompBox: Rect = { x: obs.x - 4, y: obs.y - 16, w: obs.w + 8, h: obs.h * 0.65 + 16 };
+        if (rectIntersects(playerBox, stompBox)) {
+          this.playerVy = -640;
+          this.grounded = false;
+          this.scaleX = 1.3;
+          this.scaleY = 0.7;
+          this.audio.playEnemyDefeat();
+          this.hitstopTimer = 0.04;
+
+          if (obs.kind === 'giant_gift') {
+            this.coins += 15;
+            this.gems += 1;
+            this.score += 250;
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 24, ['#ef4444', '#fde047', '#38bdf8', '#ffffff'], 100, 280, 'ribbon', 260);
+            this.particles.emitText(obs.x + obs.w / 2, obs.y - 14, 'GIFT CRUSH +1💎 +15🪙', '#fde047', 1.25);
+          } else if (obs.kind === 'wooden_crate') {
+            this.coins += 5;
+            this.score += 120;
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 18, ['#d97706', '#92400e', '#fde047', '#ffffff'], 80, 220, 'star', 220);
+            this.particles.emitText(obs.x + obs.w / 2, obs.y - 10, 'SMASH +5🪙', '#fde047', 1.1);
+          } else {
+            this.enemiesDefeated += 1;
+            this.coins += 8;
+            this.score += 150;
+            this.particles.burst(obs.x + obs.w / 2, obs.y + obs.h / 2, 20, ['#fde047', '#7dd3fc', '#ffffff'], 90, 240, 'star', 240);
+            this.particles.emitText(obs.x + obs.w / 2, obs.y - 10, 'STOMP! POW +150', '#fde047', 1.2);
+          }
+          this.obstacles.splice(i, 1);
+          this.pushHudSnapshot(true);
+          continue;
+        }
+      }
+
       const obsBox = shrinkRect({ x: obs.x, y: obs.y, w: obs.w, h: obs.h }, 10, 10);
       if (rectIntersects(playerBox, obsBox)) {
         if (this.boostTime > 0) {
@@ -1928,7 +2115,7 @@ export class GameEngine {
       p.x -= this.currentSpeed * dt;
 
       // Golden Bell Magnet smooth attraction
-      if (this.magnetTime > 0 && (p.kind === 'coin' || p.kind === 'gift' || p.kind === 'candy_cane')) {
+      if (this.magnetTime > 0 && (p.kind === 'coin' || p.kind === 'gift' || p.kind === 'candy_cane' || p.kind === 'gem')) {
         const dx = magnetCx - p.x;
         const dy = magnetCy - p.y;
         const dist = Math.hypot(dx, dy);
@@ -2001,6 +2188,11 @@ export class GameEngine {
       this.audio.playPowerUp();
       this.particles.burst(p.x, p.y, 12, ['#fb7185', '#fecdd3', '#ffffff'], 70, 180, 'star', 120);
       this.particles.emitText(p.x, p.y - 16, '+1 HEART', '#fda4af', 1.1);
+    } else if (p.kind === 'gem') {
+      this.gems += 1;
+      this.audio.playGift();
+      this.particles.burst(p.x, p.y, 16, ['#38bdf8', '#0ea5e9', '#ffffff', '#e0f2fe'], 85, 230, 'star', 220);
+      this.particles.emitText(p.x, p.y - 16, '+1 💎 GEM!', '#38bdf8', 1.25);
     }
 
     this.pushHudSnapshot(true);
@@ -2057,6 +2249,8 @@ export class GameEngine {
       levelBonusCoins: bonusCoins,
       rewardPointsAwarded,
       totalCoinsAwarded: this.coins + bonusCoins,
+      gems: this.gems,
+      totalGemsAwarded: this.gems,
       childrenRescued: this.childrenRescued,
       childrenTarget: levelKids.length,
       levelChildrenStatus,
@@ -2070,6 +2264,7 @@ export class GameEngine {
       levelId: this.level.id,
       score: roundedScore,
       coins: this.coins,
+      gems: this.gems,
       gifts: this.gifts,
       candyCanes: this.candyCanes,
       distance: this.distance,
@@ -2103,6 +2298,9 @@ export class GameEngine {
       score: Math.round(this.score),
       highScore: Math.max(this.progress.highScore, Math.round(this.score)),
       coins: this.coins,
+      gems: this.gems,
+      timeRemaining: Math.max(0, Math.ceil(this.timeRemaining)),
+      gameMode: this.gameMode,
       gifts: this.gifts,
       targetGifts: this.level.targetGifts,
       distance: Math.round(this.distance),
@@ -2322,6 +2520,8 @@ export class GameEngine {
         drawGift(ctx, p.x, p.y, p.size, p.variant, this.time);
       } else if (p.kind === 'coin') {
         drawGoldCoin(ctx, p.x, p.y, p.size, this.time);
+      } else if (p.kind === 'gem') {
+        drawGem(ctx, p.x, p.y, p.size, this.time);
       } else if (p.kind === 'candy_cane') {
         drawCandyCane(ctx, p.x, p.y, this.time);
       } else {

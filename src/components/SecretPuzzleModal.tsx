@@ -17,7 +17,6 @@ export function SecretPuzzleModal({ puzzle, onResolve }: SecretPuzzleModalProps)
     setSelected(optionId);
     if (optionId === puzzle.correctId) {
       setFeedback('right');
-      window.setTimeout(() => onResolve(true), 650);
     } else {
       setFeedback('wrong');
     }
@@ -76,9 +75,19 @@ export function SecretPuzzleModal({ puzzle, onResolve }: SecretPuzzleModalProps)
           </div>
         )}
         {feedback === 'right' && (
-          <div className="mt-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-emerald-300">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Secret Unlocked! +{puzzle.rewardCoins} Coins & +{puzzle.rewardPoints} Pts!
+          <div className="mt-3 flex flex-col items-center gap-2.5">
+            <div className="inline-flex items-center gap-1.5 text-sm font-extrabold text-emerald-300">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Secret Unlocked! +{puzzle.rewardCoins} Coins & +{puzzle.rewardPoints} Pts!
+            </div>
+            <button
+              type="button"
+              data-puzzle-next="true"
+              onClick={() => onResolve(true)}
+              className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 py-2.5 text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+            >
+              Next / Continue →
+            </button>
           </div>
         )}
 
@@ -96,7 +105,7 @@ export function SecretPuzzleModal({ puzzle, onResolve }: SecretPuzzleModalProps)
             onClick={() => onResolve(false)}
             className="text-xs font-semibold text-frost/80 hover:text-white"
           >
-            Skip & Continue Run
+            Skip & Continue Run →
           </button>
         </div>
       </div>

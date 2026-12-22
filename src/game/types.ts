@@ -28,9 +28,31 @@ export type ObstacleKind =
   | 'falling_icicle'
   | 'frost_goblin'
   | 'ice_bat'
-  | 'candy_knight';
+  | 'candy_knight'
+  | 'giant_gift'
+  | 'spring_pad'
+  | 'wooden_crate';
 
-export type PickupKind = 'gift' | 'coin' | 'candy_cane' | 'magnet' | 'shield' | 'boost' | 'heart';
+export type PickupKind =
+  | 'gift'
+  | 'coin'
+  | 'candy_cane'
+  | 'gem'
+  | 'magnet'
+  | 'shield'
+  | 'boost'
+  | 'heart';
+
+export type ChestTier = 'common' | 'rare' | 'epic' | 'legendary';
+
+export interface CustomLevelDef {
+  id: string;
+  name: string;
+  imageSrc: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  objectCount: number;
+  createdAt: string;
+}
 
 export type AvatarFrameId = 'none' | 'holly' | 'gold_star' | 'frost' | 'candy' | 'royal_crown';
 export type StickerAnim = 'bounce' | 'wiggle' | 'pulse' | 'float';
@@ -287,11 +309,25 @@ export interface PlayerProfile {
   bio: string;
   unlockedFrames: AvatarFrameId[];
   unlockedStickers: string[];
+  upiId?: string;
+  upiQrDataUrl?: string | null;
 }
 
 export interface PlayerProgress {
   highScore: number;
   totalCoins: number;
+  gems: number;
+  playerLevel: number;
+  xp: number;
+  chests: Record<ChestTier, number>;
+  equipment: {
+    hat: string;
+    pet: string;
+    vehicle: string;
+    weapon: string;
+  };
+  luckySpinLastDate: string | null;
+  customLevels: CustomLevelDef[];
   rewardPoints: number;
   totalCoinsEarned: number;
   totalGifts: number;
@@ -349,6 +385,7 @@ export interface RunSummary {
   gifts: number;
   targetGifts: number;
   coins: number;
+  gems: number;
   candyCanes: number;
   maxCombo: number;
   heartsRemaining: number;
@@ -356,6 +393,7 @@ export interface RunSummary {
   levelBonusCoins: number;
   rewardPointsAwarded: number;
   totalCoinsAwarded: number;
+  totalGemsAwarded: number;
   childrenRescued: number;
   childrenTarget: number;
   levelChildrenStatus: { id: string; name: string; emoji: string; rescuedThisRun: boolean; rescuedEver: boolean }[];
@@ -367,6 +405,7 @@ export interface RunSummary {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  gameMode: 'story' | 'endless' | 'time_attack' | 'custom';
   levelId: number;
   levelName: string;
   theme: WorldTheme;
@@ -374,6 +413,8 @@ export interface HudSnapshot {
   score: number;
   highScore: number;
   coins: number;
+  gems: number;
+  timeRemaining: number;
   gifts: number;
   targetGifts: number;
   distance: number;

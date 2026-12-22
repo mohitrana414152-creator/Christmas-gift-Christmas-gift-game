@@ -12,8 +12,10 @@ interface PauseModalProps {
   onSelectSong: (index: number) => void;
   onResume: () => void;
   onRestart: () => void;
+  onNextLevel?: (nextLevelId: number) => void;
   onOpenWardrobe: () => void;
   onTitle: () => void;
+  levelId?: number;
 }
 
 export function PauseModal({
@@ -24,9 +26,14 @@ export function PauseModal({
   onSelectSong,
   onResume,
   onRestart,
+  onNextLevel,
   onOpenWardrobe,
   onTitle,
+  levelId = 1,
 }: PauseModalProps) {
+  const storyWorldCount = LEVELS.filter((l) => !l.endless).length;
+  const nextLevelId = levelId < storyWorldCount ? levelId + 1 : 1;
+
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060d1c]/65 p-4">
       <div className="game-panel w-full max-w-sm rounded-2xl p-6 text-center" role="dialog" aria-modal="true" aria-labelledby="pause-title">
@@ -76,6 +83,17 @@ export function PauseModal({
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
             Resume
           </button>
+          {onNextLevel && (
+            <button
+              type="button"
+              data-pause-next-level="true"
+              onClick={() => onNextLevel(nextLevelId)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 py-2.5 text-sm font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
+            >
+              Next Level: Lv {nextLevelId}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onRestart}
@@ -126,17 +144,17 @@ export function OutcomeModal({
   onTitle,
 }: OutcomeModalProps) {
   const storyWorldCount = LEVELS.filter((l) => !l.endless).length;
-  const hasNextLevel = summary.isVictory && summary.levelId < storyWorldCount;
+  const nextLevelId = summary.levelId < storyWorldCount ? summary.levelId + 1 : 1;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060d1c]/70 p-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060d1c]/75 p-4 backdrop-blur-sm">
       <div
-        className="game-panel w-full max-w-md rounded-2xl p-6 text-center"
+        className="game-panel w-full max-w-md rounded-2xl p-6 text-center shadow-2xl border-2 border-amber-400/30"
         role="dialog"
         aria-modal="true"
         aria-labelledby="outcome-title"
       >
-        <div className="text-xs font-bold uppercase tracking-widest text-brass">
+        <div className="text-xs font-bold uppercase tracking-widest text-amber-300">
           {summary.levelName}
           {summary.isNewBest && ' · New Best!'}
         </div>
@@ -145,37 +163,43 @@ export function OutcomeModal({
             ? summary.bossDefeated && summary.levelId === 6
               ? 'Christmas Saved!'
               : 'World Cleared!'
-            : 'Game Over'}
+            : 'Level Completed'}
         </h2>
 
         {summary.isVictory && (
           <div className="mt-3 flex items-center justify-center gap-2" aria-label={`Earned ${summary.stars} of 3 stars`}>
             {[1, 2, 3].map((n) => (
-              <StarIcon key={n} filled={summary.stars >= n} className="h-10 w-10" />
+              <StarIcon key={n} filled={summary.stars >= n} className="h-10 w-10 drop-shadow-[0_2px_8px_rgba(250,204,21,0.5)]" />
             ))}
           </div>
         )}
 
-        {/* 3 crisp tabular stat tiles */}
-        <div className="mt-5 grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl bg-[#0c1830]/75 border border-white/10 px-2 py-3">
+        {/* 4 crisp stat tiles including Gems and Coins */}
+        <div className="mt-5 grid grid-cols-4 gap-2">
+          <div className="rounded-xl bg-[#0c1830]/85 border border-white/10 px-1.5 py-2.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-frost/80">Score</div>
-            <div className="font-display mt-1 text-xl font-extrabold text-white tabular-nums">
+            <div className="font-display mt-0.5 text-base sm:text-lg font-extrabold text-white tabular-nums">
               {summary.score.toLocaleString()}
             </div>
           </div>
-          <div className="rounded-xl bg-[#0c1830]/75 border border-white/10 px-2 py-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-frost/80">Gifts</div>
-            <div className="mt-1 inline-flex items-center justify-center gap-1 font-display text-xl font-extrabold text-white tabular-nums">
-              <GiftIcon className="h-4 w-4" />
-              {summary.gifts}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#0c1830]/75 border border-white/10 px-2 py-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-frost/80">Coins</div>
-            <div className="mt-1 inline-flex items-center justify-center gap-1 font-display text-xl font-extrabold text-amber-300 tabular-nums">
+          <div className="rounded-xl bg-[#0c1830]/85 border border-white/10 px-1.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Coins</div>
+            <div className="mt-0.5 inline-flex items-center justify-center gap-1 font-display text-base sm:text-lg font-extrabold text-amber-300 tabular-nums">
               <CoinIcon className="h-4 w-4" />
               +{summary.totalCoinsAwarded}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#0c1830]/85 border border-white/10 px-1.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Gems</div>
+            <div className="mt-0.5 inline-flex items-center justify-center gap-1 font-display text-base sm:text-lg font-extrabold text-cyan-300 tabular-nums">
+              💎 {summary.gems ?? 0}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#0c1830]/85 border border-white/10 px-1.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">Gifts</div>
+            <div className="mt-0.5 inline-flex items-center justify-center gap-1 font-display text-base sm:text-lg font-extrabold text-rose-300 tabular-nums">
+              <GiftIcon className="h-4 w-4" />
+              {summary.gifts}
             </div>
           </div>
         </div>
@@ -186,10 +210,10 @@ export function OutcomeModal({
             🧒 {summary.childrenRescued}/{summary.childrenTarget}
           </div>
           <div className="rounded-lg bg-[#0c1830]/65 border border-white/10 py-1.5 text-sky-200 tabular-nums">
-            ⭐ {summary.enemiesDefeated} KOs
+            ⭐ {summary.enemiesDefeated} Stomps
           </div>
           <div className="rounded-lg bg-[#0c1830]/65 border border-white/10 py-1.5 text-amber-200 tabular-nums">
-            +{summary.rewardPointsAwarded} pts
+            +{summary.rewardPointsAwarded} XP
           </div>
         </div>
 
@@ -228,64 +252,54 @@ export function OutcomeModal({
           {summary.isVictory && summary.levelBonusCoins > 0 && ` · Bonus +${summary.levelBonusCoins}c`}
         </div>
 
+        {/* Primary Unblocked Action Flow */}
         <div className="mt-6 flex flex-col gap-2.5">
-          {hasNextLevel ? (
+          <button
+            type="button"
+            data-start="true"
+            data-next-level="true"
+            onClick={() => onNextLevel(nextLevelId)}
+            className="festive-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-base sm:text-lg font-extrabold text-white shadow-xl shadow-amber-500/20 active:scale-95 transition-transform"
+          >
+            <span>Next Level: Lv {nextLevelId}</span>
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              data-start="true"
-              onClick={() => onNextLevel(summary.levelId + 1)}
-              className="festive-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-base font-bold text-white"
-            >
-              Next Level: Lv {summary.levelId + 1}
-              <ArrowRight className="h-5 w-5" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-start="true"
               onClick={onPlayAgain}
-              className="festive-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-base font-bold text-white"
+              className="festive-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold text-snow hover:bg-white/15"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               {summary.isVictory ? 'Play Again' : 'Retry Level'}
             </button>
-          )}
-
-          <div className="grid grid-cols-3 gap-2">
-            {hasNextLevel ? (
-              <button
-                type="button"
-                onClick={onPlayAgain}
-                className="festive-btn-secondary inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-semibold text-snow"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Replay
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenWardrobe}
-                className="festive-btn-secondary inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-semibold text-snow"
-              >
-                <Shirt className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
-                Heroes
-              </button>
-            )}
             <button
               type="button"
               onClick={onOpenStory}
-              className="festive-btn-secondary inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-semibold text-snow"
+              className="festive-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold text-snow hover:bg-white/15"
             >
-              <BookOpen className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-              Worlds
+              <BookOpen className="h-4 w-4 text-sky-300" aria-hidden="true" />
+              All Levels
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenWardrobe}
+              className="festive-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-snow/90"
+            >
+              <Shirt className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
+              Heroes & Gear
             </button>
             <button
               type="button"
               onClick={onTitle}
-              className="festive-btn-secondary inline-flex items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-semibold text-snow"
+              className="festive-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-snow/90"
             >
               <Home className="h-3.5 w-3.5" aria-hidden="true" />
-              Home
+              Home Dashboard
             </button>
           </div>
         </div>

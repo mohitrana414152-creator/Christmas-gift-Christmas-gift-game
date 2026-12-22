@@ -25,6 +25,8 @@ import {
   BossKind,
   CharacterDef,
   CharacterId,
+  ChestTier,
+  CustomLevelDef,
   HolidayMessage,
   InventoryItem,
   LevelDef,
@@ -109,6 +111,8 @@ export function getPickupBasePoints(kind: PickupKind): number {
       return 25;
     case 'candy_cane':
       return 75;
+    case 'gem':
+      return 180;
     case 'magnet':
     case 'shield':
     case 'boost':
@@ -358,6 +362,7 @@ export function applyRunResult(
     isVictory: boolean;
     stars: number;
     bonusCoins: number;
+    gems?: number;
   }
 ): PlayerProgress {
   const levelStars = { ...progress.levelStars };
@@ -375,6 +380,7 @@ export function applyRunResult(
   const enemies = params.enemiesDefeated ?? 0;
   const secrets = params.secretsFound ?? 0;
   const coinsAwarded = Math.round(params.coins + params.bonusCoins);
+  const gemsAwarded = Math.round(params.gems ?? 0);
   const pointsAwarded =
     Math.round(params.rewardPointsBonus ?? 0) + kids * 5 + (params.bossDefeated ? 15 : 0);
 
@@ -383,10 +389,17 @@ export function applyRunResult(
       ? [...progress.bossesDefeated, params.bossKind]
       : progress.bossesDefeated;
 
+  const xpEarned = Math.round(coinsAwarded * 2 + gemsAwarded * 10 + (params.isVictory ? 120 : 35));
+  const newXp = (progress.xp ?? 0) + xpEarned;
+  const newLevel = Math.max(1, 1 + Math.floor(newXp / 300));
+
   const synced = syncDailyMissions({
     ...progress,
     highScore: Math.max(progress.highScore, Math.round(params.score)),
     totalCoins: progress.totalCoins + coinsAwarded,
+    gems: (progress.gems ?? 0) + gemsAwarded,
+    xp: newXp,
+    playerLevel: newLevel,
     totalCoinsEarned: progress.totalCoinsEarned + coinsAwarded,
     rewardPoints: progress.rewardPoints + pointsAwarded,
     totalGifts: progress.totalGifts + params.gifts,
@@ -637,6 +650,59 @@ export function updatePlayerProfile(
       customPhotoDataUrl: safePhoto,
       frameId: safeFrame,
       favoriteStickerId: safeSticker,
+    },
+  };
+}
+
+export function updatePlayerUpi(
+  progress: PlayerProgress,
+  patch: { upiId?: string; upiQrDataUrl?: string | null }
+): { progress: PlayerProgress; ok: boolean; message: string } {
+  let nextUpiId = progress.profile.upiId ?? '';
+  if (patch.upiId !== undefined) {
+    const trimmed = patch.upiId.trim();
+    if (trimmed === '') {
+      nextUpiId = '';
+    } else if (!validateUpiId(trimmed)) {
+      return {
+        progress,
+        ok: false,
+        message: 'Enter a valid UPI ID (e.g. name@fam or name@okaxis).',
+      };
+    } else {
+      nextUpiId = trimmed;
+    }
+  }
+
+  let nextQr = progress.profile.upiQrDataUrl ?? null;
+  if (patch.upiQrDataUrl !== undefined) {
+    if (patch.upiQrDataUrl === null || patch.upiQrDataUrl === '') {
+      nextQr = null;
+    } else if (patch.upiQrDataUrl.startsWith('data:image/')) {
+      nextQr = patch.upiQrDataUrl;
+    } else {
+      return {
+        progress,
+        ok: false,
+        message: 'Please choose a valid image file for your QR code.',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    message: nextUpiId
+      ? `Saved your UPI details (${nextUpiId}) on this device.`
+      : nextQr
+      ? 'Saved your custom UPI QR screenshot on this device.'
+      : 'Cleared your saved UPI details.',
+    progress: {
+      ...progress,
+      profile: {
+        ...progress.profile,
+        upiId: nextUpiId,
+        upiQrDataUrl: nextQr,
+      },
     },
   };
 }
@@ -1078,10 +1144,15 @@ export function sellInventoryItem(
   };
 }
 
-export function getUpiDeepLink(amountInr?: number, note?: string): string {
+export function buildUpiPaymentLink(
+  upiId: string,
+  payeeName: string,
+  amountInr?: number,
+  note?: string
+): string {
   const params = new URLSearchParams({
-    pa: OWNER_UPI_ID,
-    pn: OWNER_UPI_NAME,
+    pa: upiId.trim(),
+    pn: payeeName.trim() || 'Player',
     cu: 'INR',
   });
   if (amountInr && Number.isFinite(amountInr) && amountInr >= 1) {
@@ -1091,6 +1162,10 @@ export function getUpiDeepLink(amountInr?: number, note?: string): string {
     params.set('tn', note.trim().slice(0, 60));
   }
   return `upi://pay?${params.toString()}`;
+}
+
+export function getUpiDeepLink(amountInr?: number, note?: string): string {
+  return buildUpiPaymentLink(OWNER_UPI_ID, OWNER_UPI_NAME, amountInr, note);
 }
 
 export function logUpiPaymentOrRequest(
@@ -1223,6 +1298,199 @@ export function toggleGiftCardStock(progress: PlayerProgress, cardId: string): P
   };
 }
 
+export function unlockNextLevelForced(
+  progress: PlayerProgress,
+  targetLevelId: number
+): PlayerProgress {
+  const next = Math.min(LEVELS.length, Math.max(progress.highestUnlockedLevel, targetLevelId));
+  return {
+    ...progress,
+    highestUnlockedLevel: next,
+  };
+}
+
+export function openChest(
+  progress: PlayerProgress,
+  tier: ChestTier
+): { progress: PlayerProgress; ok: boolean; prize: { coins: number; gems: number; item?: string }; message: string } {
+  const currentCount = progress.chests?.[tier] ?? 0;
+  if (currentCount <= 0) {
+    return { progress, ok: false, prize: { coins: 0, gems: 0 }, message: `No ${tier} chests available to open!` };
+  }
+
+  let coins = 100;
+  let gems = 5;
+  let item: string | undefined;
+
+  if (tier === 'common') {
+    coins = 120 + Math.floor(Math.random() * 80);
+    gems = 5 + Math.floor(Math.random() * 5);
+  } else if (tier === 'rare') {
+    coins = 280 + Math.floor(Math.random() * 150);
+    gems = 15 + Math.floor(Math.random() * 10);
+    item = Math.random() < 0.4 ? 'Frost Goggles' : undefined;
+  } else if (tier === 'epic') {
+    coins = 600 + Math.floor(Math.random() * 300);
+    gems = 40 + Math.floor(Math.random() * 20);
+    item = Math.random() < 0.6 ? 'Snowboard Pro' : undefined;
+  } else if (tier === 'legendary') {
+    coins = 1500 + Math.floor(Math.random() * 800);
+    gems = 100 + Math.floor(Math.random() * 50);
+    item = 'Royal Gold Sleigh Bell';
+  }
+
+  const nextChests = {
+    ...progress.chests,
+    [tier]: Math.max(0, currentCount - 1),
+  };
+
+  const newTotalCoins = progress.totalCoins + coins;
+  const newGems = (progress.gems ?? 0) + gems;
+
+  return {
+    ok: true,
+    prize: { coins, gems, item },
+    message: `Opened ${tier.toUpperCase()} Chest! Got +${coins} 🪙 and +${gems} 💎!${item ? ` + Unlocked ${item}!` : ''}`,
+    progress: {
+      ...progress,
+      totalCoins: newTotalCoins,
+      totalCoinsEarned: progress.totalCoinsEarned + coins,
+      gems: newGems,
+      chests: nextChests,
+      pendingStartShield: tier === 'epic' || tier === 'legendary' ? true : progress.pendingStartShield,
+      transactions: appendTransaction(progress, {
+        type: 'reward',
+        title: `Opened ${tier.toUpperCase()} Chest`,
+        coinsDelta: coins,
+        pointsDelta: gems * 2,
+      }),
+    },
+  };
+}
+
+export const LUCKY_WHEEL_SLOTS = [
+  { label: '100 Coins', coins: 100, gems: 0, color: '#f59e0b' },
+  { label: '15 Gems', coins: 0, gems: 15, color: '#0ea5e9' },
+  { label: 'Common Chest', coins: 50, gems: 5, chest: 'common' as ChestTier, color: '#64748b' },
+  { label: '250 Coins', coins: 250, gems: 0, color: '#eab308' },
+  { label: 'Shield Boost', coins: 50, gems: 5, shield: true, color: '#10b981' },
+  { label: '35 Gems', coins: 0, gems: 35, color: '#38bdf8' },
+  { label: 'Rare Chest', coins: 100, gems: 10, chest: 'rare' as ChestTier, color: '#3b82f6' },
+  { label: 'Jackpot 500c!', coins: 500, gems: 25, color: '#ec4899' },
+];
+
+export function spinLuckyWheel(
+  progress: PlayerProgress,
+  useFreeSpin: boolean
+): { progress: PlayerProgress; ok: boolean; slotIndex: number; prize: (typeof LUCKY_WHEEL_SLOTS)[number]; message: string } {
+  if (!useFreeSpin && progress.totalCoins < 25) {
+    return {
+      progress,
+      ok: false,
+      slotIndex: 0,
+      prize: LUCKY_WHEEL_SLOTS[0],
+      message: 'Need 25 Coins for an extra spin!',
+    };
+  }
+
+  const slotIndex = Math.floor(Math.random() * LUCKY_WHEEL_SLOTS.length);
+  const prize = LUCKY_WHEEL_SLOTS[slotIndex];
+  const coinCost = useFreeSpin ? 0 : 25;
+
+  const nextCoins = progress.totalCoins - coinCost + (prize.coins ?? 0);
+  const nextGems = (progress.gems ?? 0) + (prize.gems ?? 0);
+  const nextChests = { ...(progress.chests ?? { common: 0, rare: 0, epic: 0, legendary: 0 }) };
+  if (prize.chest) {
+    nextChests[prize.chest] = (nextChests[prize.chest] ?? 0) + 1;
+  }
+
+  const todayKey = formatLocalDateKey();
+
+  return {
+    ok: true,
+    slotIndex,
+    prize,
+    message: `Lucky Spin: Won ${prize.label}!`,
+    progress: {
+      ...progress,
+      totalCoins: nextCoins,
+      totalCoinsEarned: progress.totalCoinsEarned + (prize.coins ?? 0),
+      gems: nextGems,
+      chests: nextChests,
+      pendingStartShield: prize.shield ? true : progress.pendingStartShield,
+      luckySpinLastDate: useFreeSpin ? todayKey : progress.luckySpinLastDate,
+      transactions: appendTransaction(progress, {
+        type: 'reward',
+        title: `Lucky Spin: ${prize.label}`,
+        coinsDelta: (prize.coins ?? 0) - coinCost,
+        pointsDelta: (prize.gems ?? 0) * 2,
+      }),
+    },
+  };
+}
+
+export function createCustomLevel(
+  progress: PlayerProgress,
+  name: string,
+  imageSrc: string,
+  difficulty: 'Easy' | 'Medium' | 'Hard'
+): { progress: PlayerProgress; level: CustomLevelDef } {
+  const level: CustomLevelDef = {
+    id: makeId('lvl'),
+    name: name.trim() || 'Snowy Custom Realm',
+    imageSrc,
+    difficulty,
+    objectCount: difficulty === 'Easy' ? 12 : difficulty === 'Medium' ? 18 : 26,
+    createdAt: nowLabel(),
+  };
+
+  return {
+    level,
+    progress: {
+      ...progress,
+      customLevels: [level, ...(progress.customLevels ?? [])].slice(0, 10),
+    },
+  };
+}
+
+export function scanGiftOrQrCode(
+  progress: PlayerProgress,
+  rawContent: string
+): { progress: PlayerProgress; ok: boolean; prize: { coins: number; gems: number; chest?: ChestTier }; message: string } {
+  const clean = rawContent.trim().toLowerCase();
+  let coins = 150;
+  let gems = 15;
+  let chest: ChestTier = 'rare';
+
+  if (clean.includes('gold') || clean.includes('xmas') || clean.includes('santa')) {
+    coins = 300;
+    gems = 30;
+    chest = 'epic';
+  }
+
+  const nextChests = { ...(progress.chests ?? { common: 0, rare: 0, epic: 0, legendary: 0 }) };
+  nextChests[chest] = (nextChests[chest] ?? 0) + 1;
+
+  return {
+    ok: true,
+    prize: { coins, gems, chest },
+    message: `Gift Target Verified! Unlocked +${coins} 🪙, +${gems} 💎 & 1 ${chest.toUpperCase()} Chest!`,
+    progress: {
+      ...progress,
+      totalCoins: progress.totalCoins + coins,
+      totalCoinsEarned: progress.totalCoinsEarned + coins,
+      gems: (progress.gems ?? 0) + gems,
+      chests: nextChests,
+      transactions: appendTransaction(progress, {
+        type: 'reward',
+        title: `Scanner Reward: ${chest.toUpperCase()} Chest`,
+        coinsDelta: coins,
+        pointsDelta: gems * 2,
+      }),
+    },
+  };
+}
+
 export function computeMinObstacleSpacing(currentSpeed: number, levelId: number): number {
   const reactionTime = Math.max(1.08, 1.55 - levelId * 0.06);
   return Math.max(360, Math.round(currentSpeed * reactionTime));
@@ -1248,9 +1516,17 @@ export function loadProgress(): PlayerProgress {
         ? parsed.equippedTrail
         : 'snow';
 
+    const rawProfileUpi = typeof parsed.profile?.upiId === 'string' ? parsed.profile.upiId.trim() : '';
+    const rawProfileQr =
+      typeof parsed.profile?.upiQrDataUrl === 'string' && parsed.profile.upiQrDataUrl.startsWith('data:image/')
+        ? parsed.profile.upiQrDataUrl
+        : null;
+
     const profile: PlayerProfile = {
       ...DEFAULT_PROGRESS.profile,
       ...(parsed.profile ?? {}),
+      upiId: rawProfileUpi && validateUpiId(rawProfileUpi) ? rawProfileUpi : '',
+      upiQrDataUrl: rawProfileQr,
       unlockedFrames: Array.isArray(parsed.profile?.unlockedFrames)
         ? Array.from(new Set<AvatarFrameId>(['none', 'holly', ...parsed.profile!.unlockedFrames]))
         : DEFAULT_PROGRESS.profile.unlockedFrames,
@@ -1270,6 +1546,13 @@ export function loadProgress(): PlayerProgress {
       levelStars: parsed.levelStars && typeof parsed.levelStars === 'object' ? parsed.levelStars : {},
       highScore: Number.isFinite(parsed.highScore) ? Math.max(0, parsed.highScore!) : 0,
       totalCoins: Number.isFinite(parsed.totalCoins) ? Math.max(0, parsed.totalCoins!) : DEFAULT_PROGRESS.totalCoins,
+      gems: Number.isFinite(parsed.gems) ? Math.max(0, parsed.gems!) : DEFAULT_PROGRESS.gems,
+      playerLevel: Number.isFinite(parsed.playerLevel) ? Math.max(1, parsed.playerLevel!) : DEFAULT_PROGRESS.playerLevel,
+      xp: Number.isFinite(parsed.xp) ? Math.max(0, parsed.xp!) : DEFAULT_PROGRESS.xp,
+      chests: parsed.chests && typeof parsed.chests === 'object' ? { ...DEFAULT_PROGRESS.chests, ...parsed.chests } : DEFAULT_PROGRESS.chests,
+      equipment: parsed.equipment && typeof parsed.equipment === 'object' ? { ...DEFAULT_PROGRESS.equipment, ...parsed.equipment } : DEFAULT_PROGRESS.equipment,
+      luckySpinLastDate: typeof parsed.luckySpinLastDate === 'string' ? parsed.luckySpinLastDate : null,
+      customLevels: Array.isArray(parsed.customLevels) ? parsed.customLevels : [],
       totalCoinsEarned: Number.isFinite(parsed.totalCoinsEarned)
         ? Math.max(0, parsed.totalCoinsEarned!)
         : Math.max(DEFAULT_PROGRESS.totalCoinsEarned, parsed.totalCoins ?? 0),
